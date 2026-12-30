@@ -8,7 +8,7 @@ Check the scoring sheet. If the judges measure electrical power, the slower roto
 
 **[Get Blade Lab](blade-lab.html)** · Open the file on GitHub, click **Download raw file**, then open the saved HTML in a browser. It works offline. You can complete the first design with this calculator, a CAD program and a slicer. QBlade is optional.
 
-> **Try this first.** Uncheck **Optimize load power** to isolate each change. Move the section slider from root to tip. Watch the blade flatten. Then open **Rotor & airfoil** and change the design speed ratio from 4 to 5. The target speed rises and the blade gets flatter again. By the end of this guide you'll know why, and how to decide which version to print.
+> **Try this first.** Uncheck **Optimize blades** to isolate each change. Move the section slider from root to tip. Watch the blade flatten. Then open **Rotor & airfoil** and change the design speed ratio from 4 to 5. The target speed rises and the blade gets flatter again. By the end of this guide you'll know why, and how to decide which version to print.
 
 [Plan](#1-start-with-the-test-rig) · [Shape](#2-read-a-blade-from-root-to-tip) · [Calculate](#3-build-your-first-design) · [Print](#4-turn-the-shape-into-a-part) · [Test](#5-find-the-better-blade) · [Simulate](#6-go-further-with-qblade)
 
@@ -22,25 +22,40 @@ Measure the box **width and height across the wind**. Use the empty test plane w
 |---|---:|---:|
 | Direct | 1,335 | 0.495 W |
 | One stage, 80 teeth driving 20 | 3,805 | 4.021 W |
-| Two stages, 39 → 20 and 67 → 20 | 3,993 | 4.429 W |
-| Three stages | 3,830 | 4.075 W |
+| Two stages, 36 → 20 and 74 → 20 | 4,002 | 4.448 W |
+| Three stages | 3,838 | 4.092 W |
 
-The **Predicted electrical power** panel shows estimated steady-state watts delivered to the external resistor after the rotor settles. Startup and gusts are excluded. For instantaneous power measure voltage and current together and multiply them. At a constant 4.429 W for 60 seconds, the load receives about 265.7 joules. Expand **How power is calculated** to see the voltages, current and losses for your settings.
+The **Predicted electrical power** panel shows estimated steady-state watts delivered to the external resistor after the rotor settles. Startup and gusts are excluded. For instantaneous power measure voltage and current together and multiply them. At a constant 4.448 W for 60 seconds, the load receives about 266.9 joules. Expand **How power is calculated** to see the voltages, current and losses for your settings.
 
 A speed increaser trades torque for speed. More gearing also makes the electrical load harder for the rotor to turn. **Replace the example motor and load** before buying gears. The winning ratio depends on both. These are model calculations, not test results.
 
-### Automatic power search
+### Choose what to optimize
 
-Engineering mode starts with **Optimize load power** checked. Enter your wind, box dimensions and generator data, then wait for the comparison. Every input change cancels the old search. While it runs, the preview shows the starting design and downloads are paused. Once it finishes, the preview, curve, station table and downloads all use the selected design. Uncheck the option to see the starting blade again. Manual chord and Basic mode disable the search.
+Engineering mode starts with **Optimize blades** checked. Changing a design or test input cancels the previous search and recalculates the results. During the search the preview shows the starting design and downloads are paused. When the comparison finishes, the selected blade drives the station table, charts, 3D gearbox and downloads. Uncheck optimization to inspect your starting design. Basic mode and Manual chord disable the blade search.
 
-For the 3 m square tunnel at 5 m/s, the starting NACA 4408 produces an estimated **4.429 W**. The search selects **NACA 2408 at 4.838 W** with a design tip speed ratio of 5, target attack of 6° and two speed-increasing stages (28 driving 20 teeth, then 72 driving 20). This is a modeled 9.2% improvement. The selected airfoil begins at 45 mm and spans about 229.34 mm. Its 870 design RPM differs from its predicted 828 loaded RPM. The 550 mm swept diameter stays fixed. Different tip chords change the nominal tip station slightly.
+| Blade goal | How it selects a blade | When to use it |
+|---|---|---|
+| **Peak efficiency** (default) | Highest supported aerodynamic power coefficient Cₚ, then best tested gearbox with the specified generator and resistance | Design the rotor first and see whether the drivetrain can use its peak |
+| **Load power** | Highest estimated electrical watts after matching the drivetrain for each candidate | Compete with a fixed generator and resistor |
+
+**Read the two markers.** The blue ring shows the highest supported fraction of incoming wind power captured by the selected rotor. Gold shows where it settles under load. Compare shaft watts at these two points before accounting for generator losses. The gap shows the effect of operating away from peak efficiency. With the default 3 m tunnel at 5 m/s, the peak-efficiency search selects NACA 2408 at a design TSR of 4.625. Its peak is near TSR 4.42. The loaded rotor runs near TSR 4.42 with 41 driving 20 teeth followed by 53 driving 20, giving about 4.86 W into 10 Ω.
+
+**If the points separate**, check the generator and load. The current ceiling is the smaller of the current rating and (RPM limit / Kv) / (winding + load resistance). Multiply its square by load resistance for the electrical ceiling. With the example ratings, this is about 6.94 W. At 8 m/s even a well-designed rotor may supply far more power than the generator can take. Do not raise equipment limits to move a point on the chart.
+
+**If competition rules allow a different resistance**, the calculator also checks which tested gear train and resistor would support peak TSR. For each ratio use the peak rotor RPM to find the generated voltage E. With j stages and efficiency η per stage, I = peak shaft watts × ηʲ / E, and the required load resistance is E/I − winding resistance. Require the highest stable torque crossing at the peak, a positive resistance in the input range and acceptable current and generator RPM. Display the feasible match with the most load watts. Applying a suggested load runs a new search, which can select a different gearbox or blade. Check thermal and overspeed margins separately.
+
+### Inspect the gearbox
+
+Drag the **3D gearbox** to orbit. Use **Separate stages** to inspect compound shafts. Turn **Input angle** to see the direction and relative speed of each wheel. The two wheels on an intermediate shaft rotate together. Each external mesh reverses the direction. Direct drive shows a coupling.
+
+For the default example, multiply (41/20) × (53/20) to get 5.4325 generator turns per rotor turn. Centers are 30.5 and 36.5 mm apart for the illustrative 1 mm module. The view uses parallel shafts, 20° involute flanks, simplified roots and a 6 mm face width. It is a layout aid. The STEP and STL buttons export the blade only. Design the housing, clearances, shaft support, backlash and tooth strength before fabricating gears.
 
 **How the search works**
 
 1. Screen four NACA profiles (2408, 4408, 4412, 6409), each at the starting speed ratio and attack plus five preset pairs. For each profile use its own geometry and polar table.
 2. Refine the leading design twice with successively smaller steps. Vary speed ratio, design attack, two chord multipliers and added tip twist. The chord multipliers vary linearly from root to tip before the smooth caps. Twist adjustment increases linearly from zero at the root. The user pitch offset, boss, rotor envelope and generator limits stay fixed.
-3. Rank these trials using BEM with 12 rings and two angles per quadrant, 41 geometry stations and a coarser gear search. Retest the top four alternatives and the highest-ranked alternative for each profile, removing duplicates. Use the full adaptive geometry, 32 rings, six angles per quadrant and full gear search for these checks and the baseline.
-4. Reject alternatives that fail geometry checks, miss the sampling tolerance or fall below the minimum nominal airfoil thickness (default 1 mm). At the loaded point reject failed convergence, bounded induction, polar extensions and power coefficients above 16/27. Keep the starting design unless a qualifying alternative delivers more electrical power. The starting design remains a reference even if it triggers warnings.
+3. Rank these trials using BEM with 12 rings and two angles per quadrant, 41 geometry stations and, for Load power, a coarser gear search. Retest the top four alternatives and the highest-ranked alternative for each profile, removing duplicates. Use the full adaptive geometry, 32 rings, six angles per quadrant for finalists and the baseline. In Peak efficiency mode refine the best supported TSR sample locally at 0.05 and 0.01 spacing, then match the selected blade to the drivetrain. In Load power mode test the full gear range for each finalist.
+4. Reject alternatives that fail geometry checks, miss the sampling tolerance or fall below the minimum nominal airfoil thickness (default 1 mm). At the point used for scoring reject failed convergence, bounded induction, polar extensions and power coefficients above 16/27. Keep the starting design unless a qualifying alternative improves the selected score. The starting design remains a reference even if it triggers warnings.
 
 This is a finite search. A coarse ranking can miss a better design. Nominal section thickness is the thickest part of each profile, so a sharp tail still needs work. Confirm performance, strength and starting torque with the actual competition rig.
 
@@ -74,9 +89,9 @@ Integrate ½ρU³ over the nominal disk with 100 equal-area rings and 48 angles 
     k′ = σ Ct/(4F sin φ cos φ)    a′ = k′/(1−k′)
     ring torque = ½ρ Wrel² × 3c Ct r Δr
 
-F combines Prandtl hub and tip losses. Above k = 2/3 use the [Buhl high-induction relation](https://doi.org/10.2172/15016819). Apply 30% relaxation, bounding a to [−0.2, 0.95] and a′ to [−0.5, 1]. Stop when both bounded update residuals are below 0.00001 or after 100 iterations. A bounded solution can be physically unreliable. Average torque across angles, sum rings, then multiply by angular speed. Cₚ uses the integrated disk wind power.
+F combines Prandtl hub and tip losses. Above k = 2/3 use the [Buhl high-induction relation](https://doi.org/10.2172/15016819). Start with 30% relaxation, dropping to 10% after 100 iterations, bounding a to [−0.2, 0.95] and a′ to [−0.5, 1]. Stop when both bounded update residuals are below 0.00001 or after 300 iterations. A bounded solution can be physically unreliable. Average torque across angles, sum rings, then multiply by angular speed. Cₚ uses the integrated disk wind power.
 
-**Load matching.** For each gear train below, find the highest-speed stable intersection between the linearly interpolated rotor torque and the reflected generator torque (electrical demand including winding and gear losses divided by rotor angular speed). Skip intersections bracketed by failed samples. Re-solve the best candidate per stage count at its loaded RPM. Reject that stage result on nonconvergence or over 5% shaft-power discrepancy. The search does not retry runners-up within a rejected stage. Negative-power samples are available in the CSV. The best reported ratio is conditional on these assumptions and the discrete speed and gear search. A stable crossing does not guarantee startup.
+**Load matching.** For each gear train below, find the highest-speed stable intersection between the linearly interpolated rotor torque and the reflected generator torque (electrical demand including winding and gear losses divided by rotor angular speed). Skip intersections bracketed by failed samples. Add the supported peak to the torque samples and re-solve stage leaders at their loaded RPM. Refine the crossing samples for up to four passes. Reject that stage result on nonconvergence or over 5% shaft-power discrepancy. The search does not retry runners-up within a rejected stage. Negative-power samples are available in the CSV. The best reported ratio is conditional on these assumptions and the discrete speed and gear search. A stable crossing does not guarantee startup.
 
 </details>
 
