@@ -70,7 +70,7 @@ field('measured','band','Worst edge (mm)',50,0,5000)
 field('size','diam','Max diameter (mm)',550,50,2000)
 field('size','gap','Side margin (mm)',10,0,1000)
 field('socketFields','fit','Bore offset (mm)',0,-.5,.5,.01)
-field('size','hubR','Airfoil start (mm)',25,1,999)
+field('size','hubR','Hub radius (mm)',25,1,999)
 field('size','tsr','Design speed ratio',4,2,10)
 field('size','lift','Sizing Cl',.8,.2,2)
 field('size','attack','Attack (°)',5,-5,15)
@@ -249,19 +249,51 @@ function smoothCap(...lengths){
  return lengths.reduce((sum,v)=>sum+v**-12,0)**(-1/12)
 }
 // Radial socket, centred on the quarter-chord axis. All dimensions in mm.
+ // Natural cubic interpolation along the span. Solve the tridiagonal
+ // 1:4:1 system, then clamp both ends of the uniform cubic B-spline.
+ function spanControls(points){
+ const n=points.length-1,b=points.map(p=>p.slice()),f=[0]
+ for(let i=1;i<n;i++){
+ f[i]=1/(4-f[i-1])
+ b[i]=points[i].map((v,j)=>(6*v-b[i-1][j])*f[i])
+ }
+ for(let i=n-1;i>0;i--)b[i]=b[i].map((v,j)=>v-f[i]*b[i+1][j])
+ const near=(i,k)=>b[i].map((v,j)=>(2*v+b[k][j])/3)
+ return [b[0],near(0,1),...b.slice(1,n),near(n,n-1),b[n]]
+ }
+let socketCache=null
 function socket(){
+ if(socketCache)return socketCache
  if(!$('mount').checked)return null
- const bore=(6+num('fit'))/2,base=hub-14,angle=rows[0].beta
+ const bore=(6+num('fit'))/2,base=num('hubR'),angle=rows[0].beta
  function circle(radius,z){
  return Array.from({length:120},(_,j)=>{
  const t=angle+j*PI/60
  return [radius*cos(t),radius*sin(t),z]
  })
  }
- return {base,bore,bottom:circle(6,base),shoulder:circle(6,base+8),
-         mouth:circle(bore,base),floor:circle(bore,base+6)}
+ const bottom=circle(6,base),shoulder=circle(6,base+8),root=rows[0].ring
+ // Cubic Bezier loft. Match the barrel axis and the airfoil's natural
+ // spline derivative. Section controls are linear, so the full seams agree.
+ const rise=shoulder.map(([x,y,z])=>[x,y,z+4])
+ const factor=12*(rows.length-1)/(R-hub)
+ const approach=root.map((p,j)=>{
+ const q=spanControls(rows.map(s=>s.ring[j]))[1]
+ return p.map((x,i)=>x-factor*(q[i]-x))
+ })
+ const rings=[bottom,shoulder]
+ for(let k=1;k<64;k++){
+ const t=k/64,u=1-t
+ rings.push(root.map((p,j)=>p.map((v,i)=>u**3*shoulder[j][i]+3*t*u*u*rise[j][i]+3*t*t*u*approach[j][i]+t**3*v)))
+ }
+ rings.push(root)
+ const strips=rings.slice(1).map((r,i)=>[rings[i],r])
+ return socketCache={base,bore,bottom,shoulder,rise,approach,rings,strips,
+ mouth:circle(bore,base),floor:circle(bore,base+6)}
+
 }
 function calculate(){
+ socketCache=null
  const mounted=$('mount').checked
  $('fit').disabled=!mounted
  $('socketInfo').textContent=''
@@ -288,7 +320,7 @@ function calculate(){
  const effective=Q/V*1e6
  const inferred=closed&&known?Math.max(0,(w+height-sqrt((w-height)**2+4*effective))/2):0
  const band=manual?baseline:Math.max(baseline,inferred)
- const h=num('hubR'),L=num('tsr'),B=3,alpha=num('attack'),offset=num('offset'),cl=num('lift')
+ const h=num('hubR')+(mounted?20:0),L=num('tsr'),B=3,alpha=num('attack'),offset=num('offset'),cl=num('lift')
  const jet=sqrt(effective/PI)
  const limits=[['Diameter limit',num('diam')/2],['Box core',m/2-band-num('gap')]]
  if(closed)limits.push(['Blockage screen',sqrt(num('block')/100*w*height/PI)])
@@ -302,7 +334,7 @@ function calculate(){
  for(const id of ['engineering','refinement','electric','stats','foot','details','grid','where','drive'])$(id).textContent=''
  for(const id of ['cut','view'])$(id).width=$(id).width
  }
- if(!valid)return pause(closed&&effective>w*height*1.000001?'Flow exceeds core speed × area. Verify units, core speed and flow at the same plane.':'Check input ranges. No usable span within the hub, edge and blockage limits.')
+ if(!valid)return pause(closed&&effective>w*height*1.000001?'Flow exceeds core speed × area. Verify units, core speed and flow at the same plane.':'Allow space for the hub, optional 20 mm mount and airfoil inside the edge and blockage limits.')
  hub=h;blades=B
  function section(r,radius){
  const U=L*V*r/radius,W=hypot(U,2*V/3),phi=atan2(2*V/3,U)
@@ -349,13 +381,13 @@ function calculate(){
  if(extent>bound+1e-7||R<=h+1||rows.some(s=>s.ring.some(([x,y,z])=>Math.abs(x)>=z*Math.tan(PI/B))))
  return pause('Blade exceeds its envelope or sector. Reduce chord, enlarge the box or change the hub.')
  const joint=socket()
- if(joint&&(joint.base<4||hypot(h-6,6)>extent))return pause('For the 14 mm mount set Airfoil start to at least 18 mm or turn off the socket.')
+ if(joint&&(joint.base<4||[joint.rise,joint.approach].some(r=>r.some(([x,y,z])=>hypot(x,z)>bound||Math.abs(x)>=z*Math.tan(PI/B)))))return pause('Mount exceeds the blade sector or size limit. Check hub radius, chord and available span.')
  $('socketInfo').innerHTML=joint?`<svg viewBox="0 0 240 136" width="100%" role="img" aria-label="Section through the blind pin socket">
- <path fill="#83cabe" stroke="#174747" d="M52 20H132L192 65V95L132 140H52Z" transform="translate(0 -4) scale(1 .85)"/>
+ <path fill="#83cabe" stroke="#174747" d="M52 20H132C170 20 186 65 220 65V95C186 95 170 140 132 140H52Z" transform="translate(0 -4) scale(1 .85)"/>
  <rect x="51" y="${64-8.5*joint.bore}" width="61" height="${17*joint.bore}" fill="white" stroke="#174747"/>
  <path d="M4 64H213" stroke="#174747" stroke-dasharray="4 3"/>
  <text x="5" y="56" font-size="13">Ø${(joint.bore*2).toFixed(2)}</text><text x="59" y="82" font-size="12">6 deep</text><text x="118" y="58" font-size="12">Blade →</text>
- </svg><small>Ø12 mm boss · 8 mm barrel · 6 mm transition. Socket opens toward the shaft at radius ${+joint.base.toFixed(2)} mm. Total part length ${(R-joint.base).toFixed(2)} mm. Central hub separate.</small>`:'Bare airfoil only'
+ </svg><small>Ø12 mm boss · 8 mm barrel · 12 mm tangent blend. Socket opens toward the shaft at radius ${+joint.base.toFixed(2)} mm. Airfoil starts at ${+hub.toFixed(2)} mm. Total part length ${(R-joint.base).toFixed(2)} mm. Central hub separate.</small>`:'Bare airfoil only'
  $('csv').disabled=$('step').disabled=$('stl').disabled=false
  const area=PI*(R/1000)**2,N=30000*L*V/(PI*R)
  const fmt=v=>Number(v.toPrecision(4))
@@ -388,7 +420,7 @@ function calculate(){
  </details><small>Constant wind and load after spin-up. Startup and gusts are excluded. Change Generator &amp; load to match your rig. ${engineering?'Engineering BEM · simulated airfoil data.':'Basic mode uses a fixed peak Cₚ.'}</small>`:
  'Predicted electrical power unavailable. No supported gear and torque intersection within limits.'
  const cards=list=>list.map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')
- $('stats').innerHTML=cards([['Blade span',+(R-h).toFixed(2)+' mm'],['Airfoil candidate','NACA 4408'],['Design RPM',Math.round(N)],['Wind power',fmt(power)+' W']])
+ $('stats').innerHTML=cards([['Airfoil span',+(R-h).toFixed(2)+' mm'],['Airfoil candidate','NACA 4408'],['Design RPM',Math.round(N)],['Wind power',fmt(power)+' W']])
  $('drive').innerHTML='<h2>Fastest loaded generator · model estimate</h2>'+(winner?
  '<div class="metrics">'+cards([['Generator RPM',fmt(winner.rpm)],['Speed increase',fmt(winner.g)+'×'],['Stages',winner.teeth.length],['Load power',fmt(winner.watts)+' W']])+'</div><p>Rotor '+fmt(N*winner.x)+' RPM · shaft '+fmt(winner.shaft)+' W · current '+fmt(winner.I)+' A · loaded tip speed ratio '+fmt(L*winner.x)+'.</p>':
  '<p>No supported operating point within the model and electrical limits.</p>')+
@@ -418,7 +450,7 @@ function rotor(){
  const mount=socket()
  if(mount){
  for(const ring of [mount.bottom,mount.shoulder])polygon(ctx,ring.map(project),'#68aaa7')
- for(const [a,b] of [[mount.bottom,mount.shoulder],[mount.shoulder,rows[0].ring]]){
+ for(const [a,b] of mount.strips){
  for(let i=0;i<120;i++){
  const n=(i+1)%120
  polygon(ctx,[a[i],a[n],b[n],b[i]].map(project),'#77b8b0','#77b8b0')
@@ -435,7 +467,7 @@ function rotor(){
  if(!j){ctx.lineWidth=3;polygon(ctx,strips[+$('probe').value],'#ffb55b','#ffb55b');ctx.lineWidth=1}
  }
  for(const [r,color] of [[1,'#81a6aa'],[.82,'#315864'],[.34,'#f9b35e']]){
- ctx.beginPath();ctx.ellipse(0,0,k*(socket()?.base??hub)*r*cos(a),k*(socket()?.base??hub)*r,0,0,2*PI);ctx.fillStyle=color;ctx.fill()
+ ctx.beginPath();ctx.ellipse(0,0,k*num('hubR')*r*cos(a),k*num('hubR')*r,0,0,2*PI);ctx.fillStyle=color;ctx.fill()
  }
 }
 const values=s=>[s.r.toFixed(3),s.c.toFixed(3),(s.beta/deg).toFixed(3),(s.phi/deg).toFixed(3),s.W.toFixed(3),s.re]
@@ -482,7 +514,7 @@ function mesh(){
  const mount=socket()
  if(mount){
  const {bottom,shoulder,mouth,floor,base}=mount
- for(const [a,b] of [[bottom,shoulder],[shoulder,rows[0].ring],[mouth,bottom],[floor,mouth]]){
+ for(const [a,b] of [...mount.strips,[mouth,bottom],[floor,mouth]]){
  for(let j=0;j<120;j++){
  const k=(j+1)%120
  face(a[j],a[k],b[k]);face(a[j],b[k],b[j])
@@ -522,18 +554,6 @@ function bladeStep(){
  }
  for(let i=1;i<a.length;i++)out.push(handle(i-1,1),handle(i,-1),a[i])
  return out
- }
- // Natural cubic interpolation along the span. Solve the tridiagonal
- // 1:4:1 system, then clamp both ends of the uniform cubic B-spline.
- function spanControls(points){
- const n=points.length-1,b=points.map(p=>p.slice()),f=[0]
- for(let i=1;i<n;i++){
- f[i]=1/(4-f[i-1])
- b[i]=points[i].map((v,j)=>(6*v-b[i-1][j])*f[i])
- }
- for(let i=n-1;i>0;i--)b[i]=b[i].map((v,j)=>v-f[i]*b[i+1][j])
- const near=(i,k)=>b[i].map((v,j)=>(2*v+b[k][j])/3)
- return [b[0],near(0,1),...b.slice(1,n),near(n,n-1),b[n]]
  }
  function knots(n,mult=3){
  return [list(Array.from({length:n+1},(_,i)=>i===0||i===n?4:mult)),
@@ -585,7 +605,7 @@ function bladeStep(){
  const cylinder=add("CYLINDRICAL_SURFACE('',"+axis(base)+","+real(bore)+")")
  const walls=[0,1].map(i=>line([hole[i],mouth[60*i]],stop[i],6))
  const stem=[0,1].map(i=>line([bot[i],bottom[60*i]],top[i],8))
- const sides=[0,1].map(i=>edge(top[i],vertices[0][i],controls([shoulder[60*i],rows[0].ring[60*i]]).map(point),'(4,4)','(0.,1.)'))
+ const sides=[0,1].map(i=>edge(top[i],vertices[0][i],[shoulder[60*i],mount.rise[60*i],mount.approach[60*i],rows[0].ring[60*i]].map(point),'(4,4)','(0.,1.)'))
  const outline=[]
  for(const i of [0,1]){
  const other=1-i
@@ -594,13 +614,14 @@ function bladeStep(){
  const low=edge(bot[i],bot[other],lower,mu,ku)
  const high=edge(top[i],top[other],upper,mu,ku)
  outline.push([low,false])
- function bridge(a,b,from,to,rails){
- const net=a.map((p,j)=>list([p,b[j]]))
- const skin=add("B_SPLINE_SURFACE_WITH_KNOTS('',3,1,"+list(net)+",.UNSPECIFIED.,.F.,.F.,.F.,"+mu+",(2,2),"+ku+",(0.,1.),.UNSPECIFIED.)")
+ function bridge(a,b,from,to,rails,blend=false){
+ const inner=blend?[ringControls(mount.rise),ringControls(mount.approach)]:[]
+ const net=a.map((p,j)=>list([p,...inner.map(r=>r[j]),b[j]]))
+ const skin=add("B_SPLINE_SURFACE_WITH_KNOTS('',3,"+(blend?3:1)+","+list(net)+",.UNSPECIFIED.,.F.,.F.,.F.,"+mu+","+(blend?"(4,4)":"(2,2)")+","+ku+",(0.,1.),.UNSPECIFIED.)")
  face(skin,[[from,true],[rails[other],true],[to,false],[rails[i],false]])
  }
  bridge(lower,upper,low,high,stem)
- bridge(upper,foilEdge,high,ends[0][i],sides)
+ bridge(upper,foilEdge,high,ends[0][i],sides,true)
  face(cylinder,[[rim[i],false],[walls[i],true],[cap[i],true],[walls[other],false]],'.F.')
  }
  face(add("PLANE('',"+axis(base)+")"),outline,'.F.',rim.map(e=>[e,true]))
