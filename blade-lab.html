@@ -19,9 +19,9 @@ b{display:block;font-size:22px}#notice{padding:12px;background:#fff2da;color:#79
 input[type=range]{flex:1;accent-color:#158574;min-width:50px}table{width:100%;text-align:right;font:14px monospace;border-collapse:collapse;white-space:nowrap}td,th{padding:10px;border-bottom:1px solid #dbe3dd}tr.active{background:#d1f5e9}hr{border:0;border-top:1px solid #ddd;margin:18px 0}
 @media(max-width:800px){main{grid-template-columns:1fr}#stats,.metrics{grid-template-columns:1fr 1fr}article,aside,section{padding:13px}#view{height:300px}}
 select{padding:8px;background:#eff4f0;border:1px solid #ccdcd3;border-radius:7px;color:inherit}summary{cursor:pointer;font-weight:600;margin:14px 0}b{font-size:18px} .metrics{gap:10px} #drive p{margin:12px 0} </style>
-<header><div><strong>WIND TUNNEL / NACA 4408</strong><h1>Blade Lab</h1></div><nav><button id="reset">Reset example</button><button id="csv">Station CSV</button><button id="stl" class="primary">Blade STL ↓</button></nav></header>
+<header><div><strong>WIND TUNNEL / NACA 4408</strong><h1>Blade Lab</h1></div><nav><button id="reset">Reset example</button><button id="csv">Station CSV</button><button id="stl">STL ↓</button><button id="step" class="primary">Blade STEP ↓</button></nav></header>
 <p>Enter the available space and air supply. The model sizes a three-blade rotor within the fixed diameter limit and compares loaded generator speeds.</p>
-<main><aside><form id="controls"><h2>01 &nbsp; Test conditions</h2>
+<section id="electric" aria-live="polite" style="background:#123f42;color:white"></section><main><aside><form id="controls"><h2>01 &nbsp; Test conditions</h2>
 <div id="basic"></div>
 <label>Flow setup<select id="setup"><option value="closed">Closed tunnel</option><option value="open">Open jet / air</option></select></label>
 <label>Airflow<select id="units"><option value="unknown">Estimate</option><option value="cfm">CFM</option><option value="si">m³/s</option></select></label>
@@ -49,7 +49,7 @@ select{padding:8px;background:#eff4f0;border:1px solid #ccdcd3;border-radius:7px
 <section><h2>04 &nbsp; CAD stations</h2>
 <p>Distances from shaft center. Positive pitch places the rounded nose upstream. Use the CSV for all 41 sections.</p>
 <div style="overflow:auto;max-height:420px"><table id="grid"></table></div>
-<p><small>STL exports one aerodynamic loft in mm with a sharp trailing edge. Add a reinforced mount, check clearances and adapt thin features in CAD. Have a supervisor review the design and use a guarded test rig. Target RPM is neither a speed limit nor a prediction.</small></p></section>
+<p><small>STEP exports a spline solid and STL exports a triangle mesh. Both represent one aerodynamic loft in mm with a sharp trailing edge. Add a reinforced mount, check clearances and adapt thin features in CAD. Have a supervisor review the design and use a guarded test rig. Target RPM is neither a speed limit nor a prediction.</small></p></section>
 <script>
 'use strict'
 const $=id=>document.getElementById(id), {sin,cos,atan,atan2,hypot,PI,sqrt}=Math, deg=PI/180
@@ -137,9 +137,9 @@ function calculate(){
  valid=$('controls').checkValidity()&&bound>h+1&&(!closed||effective<=w*height*1.000001)
  function pause(msg){
  valid=false
- $('csv').disabled=$('stl').disabled=true
+ $('csv').disabled=$('step').disabled=$('stl').disabled=true
  $('notice').textContent=msg
- for(const id of ['stats','foot','details','grid','where','drive'])$(id).textContent=''
+ for(const id of ['electric','stats','foot','details','grid','where','drive'])$(id).textContent=''
  for(const id of ['cut','view'])$(id).width=$(id).width
  }
  if(!valid)return pause(closed&&effective>w*height*1.000001?'Flow exceeds core speed × area. Verify units, core speed and flow at the same plane.':'Check input ranges. No usable span within the hub, edge and blockage limits.')
@@ -165,7 +165,7 @@ function calculate(){
  extent=Math.max(...rows.map(sweep))
  if(extent>bound+1e-7||R<=h+1||rows.some(s=>s.ring.some(([x,y,z])=>Math.abs(x)>=z*Math.tan(PI/B))))
  return pause('Blade exceeds its envelope or sector. Reduce chord, enlarge the box or change the hub.')
- $('csv').disabled=$('stl').disabled=false
+ $('csv').disabled=$('step').disabled=$('stl').disabled=false
  const area=PI*(R/1000)**2,power=.5*1.225*area*V**3,N=30000*L*V/(PI*R)
  const fmt=v=>Number(v.toPrecision(4))
  const warnings=[(unit==='unknown'?'Estimated':'Entered')+' flow '+fmt(Q)+' m³/s · '+Math.round(Q/.0004719474432)+' CFM.',
@@ -180,6 +180,16 @@ function calculate(){
  if(!closed&&unit!=='unknown'&&Q/V>A)warnings.push('Jet area exceeds box area. Confirm that the box describes mounting space only.')
  $('notice').textContent=warnings.join(' ')
  const best=match(num('cp')*power,N),winner=best.filter(Boolean).sort((a,b)=>b.rpm-a.rpm)[0]
+ $('electric').innerHTML=winner?`<div class="row"><h2>Predicted electrical power</h2><span style="font-size:30px;font-weight:700">${fmt(winner.watts)} W</span></div>
+ DC load · ${fmt(winner.I*num('load'))} V × ${fmt(winner.I)} A · ${fmt(winner.rpm)} generator RPM
+ <details><summary>How power is calculated</summary>
+ <p>Assumed peak Cₚ ${num('cp')} at ${fmt(N)} rotor RPM. The gear model balances shaft power against electrical demand including losses at the loaded speed.</p>
+ <p>${fmt(power)} W wind → ${fmt(winner.shaft)} W shaft → ${fmt(winner.shaft*num('eta')**winner.teeth.length)} W generated → ${fmt(winner.watts)} W at the load.</p>
+ Generated voltage ≈ ${fmt(winner.rpm)} RPM ÷ ${num('kv')} RPM/V = ${fmt(winner.rpm/num('kv'))} V<br>
+ Current ≈ ${fmt(winner.rpm/num('kv'))} V ÷ (${num('res')} Ω winding + ${num('load')} Ω load) = ${fmt(winner.I)} A<br>
+ Electrical output ≈ ${fmt(winner.I)}² × ${num('load')} = ${fmt(winner.watts)} W
+ </details><small>Estimate from an assumed power curve. Change Generator &amp; load to match your rig. Blade shape alone does not update Cₚ.</small>`:
+ 'Predicted electrical power unavailable. No gear combination meets the generator limits.'
  const cards=list=>list.map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')
  $('stats').innerHTML=cards([['Blade span',+(R-h).toFixed(2)+' mm'],['Airfoil candidate','NACA 4408'],['Design RPM',Math.round(N)],['Wind power',fmt(power)+' W']])
  $('drive').innerHTML='<h2>Fastest loaded generator · model estimate</h2>'+(winner?
@@ -268,6 +278,77 @@ function mesh(){
  }
  out.push('endsolid blade');return out.join('\n')
 }
+// AP214 boundary representation. Each skin interpolates the 41 computed
+// sections. Shared edges connect the two skins and their planar end faces.
+function bladeStep(){
+ const lines=[]
+ function add(s){lines.push('#'+(lines.length+1)+'='+s+';');return '#'+lines.length}
+ const list=a=>'('+a.join(',')+')'
+ const real=x=>x.toFixed(10)
+ const point=p=>add("CARTESIAN_POINT('',"+list(p.map(real))+")")
+ const dir=p=>add("DIRECTION('',"+list(p.map(real))+")")
+ const z=dir([0,0,1]),x=dir([1,0,0])
+ const axis=h=>add("AXIS2_PLACEMENT_3D('',"+point([0,0,h])+","+z+","+x+")")
+ // Uniform cubic Hermite interpolation expressed as Bezier control points.
+ function controls(a){
+ const out=[a[0]]
+ function handle(i,sign){
+ const l=Math.max(0,i-1),r=Math.min(a.length-1,i+1)
+ return a[i].map((v,j)=>v+sign*(a[r][j]-a[l][j])/(3*(r-l)))
+ }
+ for(let i=1;i<a.length;i++)out.push(handle(i-1,1),handle(i,-1),a[i])
+ return out
+ }
+ function knots(n){
+ return [list(Array.from({length:n+1},(_,i)=>i===0||i===n?4:3)),
+ list(Array.from({length:n+1},(_,i)=>i+'.'))]
+ }
+ const [mu,ku]=knots(60),[mv,kv]=knots(40)
+ const vertex=p=>add("VERTEX_POINT('',"+point(p)+")")
+ const vertices=[0,40].map(i=>[0,60].map(j=>vertex(rows[i].ring[j])))
+ function edge(a,b,pts,m,k){
+ const curve=add("B_SPLINE_CURVE_WITH_KNOTS('',3,"+list(pts)+",.UNSPECIFIED.,.F.,.F.,"+m+","+k+",.PIECEWISE_BEZIER_KNOTS.)")
+ return add("EDGE_CURVE('',"+a+","+b+","+curve+",.T.)")
+ }
+ const faces=[],ends=[[],[]],rails=[]
+ function face(surface,edges,sense='.T.'){
+ const loop=add("EDGE_LOOP('',"+list(edges.map(([e,forward])=>add("ORIENTED_EDGE('',*,*,"+e+","+(forward?'.T.':'.F.')+")")))+")")
+ const bound=add("FACE_OUTER_BOUND('',"+loop+",.T.)")
+ faces.push(add("ADVANCED_FACE('',("+bound+"),"+surface+","+sense+")"))
+ }
+ const sections=rows.map(s=>[...s.ring,s.ring[0]])
+ for(const side of [0,1]){
+ const grid=sections.map(row=>controls(row.slice(side*60,side*60+61)))
+ const net=grid[0].map((_,u)=>controls(grid.map(row=>row[u])).map(point))
+ const skin=add("B_SPLINE_SURFACE_WITH_KNOTS('',3,3,"+list(net.map(list))+",.UNSPECIFIED.,.F.,.F.,.F.,"+[mu,mv,ku,kv].join(',')+",.PIECEWISE_BEZIER_KNOTS.)")
+ if(!side)for(const j of [0,1])rails.push(edge(vertices[0][j],vertices[1][j],net[180*j],mv,kv))
+ for(const i of [0,1])ends[i].push(edge(vertices[i][side],vertices[i][1-side],net.map(col=>col[120*i]),mu,ku))
+ face(skin,[[ends[0][side],true],[rails[1-side],true],[ends[1][side],false],[rails[side],false]])
+ }
+ face(add("PLANE('',"+axis(hub)+")"),ends[0].map(e=>[e,false]),'.F.')
+ face(add("PLANE('',"+axis(R)+")"),ends[1].map(e=>[e,true]))
+ const shell=add("CLOSED_SHELL('',"+list(faces)+")")
+ const solid=add("MANIFOLD_SOLID_BREP('NACA 4408',"+shell+")")
+ const mm=add("(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.))")
+ const rad=add("(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.))")
+ const sr=add("(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT())")
+ const tol=add("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-6),"+mm+",'distance_accuracy_value','')")
+ const ctx=add("(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT(("+tol+")) GLOBAL_UNIT_ASSIGNED_CONTEXT(("+[mm,rad,sr].join(',')+")) REPRESENTATION_CONTEXT('','3D'))")
+ const shape=add("ADVANCED_BREP_SHAPE_REPRESENTATION('',("+axis(0)+","+solid+"),"+ctx+")")
+ const app=add("APPLICATION_CONTEXT('automotive design')")
+ add("APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,"+app+")")
+ const pc=add("PRODUCT_CONTEXT('',"+app+",'mechanical')")
+ const product=add("PRODUCT('4408','Blade Lab','',("+pc+"))")
+ const version=add("PRODUCT_DEFINITION_FORMATION('','',"+product+")")
+ const design=add("PRODUCT_DEFINITION_CONTEXT('part definition',"+app+",'design')")
+ const part=add("PRODUCT_DEFINITION('design','',"+version+","+design+")")
+ const def=add("PRODUCT_DEFINITION_SHAPE('','',"+part+")")
+ add("SHAPE_DEFINITION_REPRESENTATION("+def+","+shape+")")
+ return ["ISO-10303-21;","HEADER;","FILE_DESCRIPTION(('Blade Lab solid'),'2;1');",
+ "FILE_NAME('blade.step','"+new Date().toISOString().slice(0,19)+"',('Blade Lab'),('Blade Lab'),'Blade Lab','Blade Lab','');",
+ "FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));","ENDSEC;","DATA;",...lines,"ENDSEC;","END-ISO-10303-21;"].join('\n')
+}
+$('step').onclick=()=>save('blade.step',bladeStep())
 $('stl').onclick=()=>save('blade-mm.stl',mesh())
 let lastUnit='cfm'
 $('controls').oninput=e=>{
