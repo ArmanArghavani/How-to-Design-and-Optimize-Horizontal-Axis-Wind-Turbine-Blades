@@ -28,6 +28,38 @@ with sync_playwright() as pw:
     close(manual['rows'][27][1],33)
     page.click('#reset')
     data=setup()
+    assert '1.213 W' in page.inner_text('#electric')
+    setup(load=15)
+    assert '1.213 W' not in page.inner_text('#electric')
+    page.click('#reset')
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory() as folder:
+        for mode in ['Auto','Manual']:
+            setup(shape=mode)
+            with page.expect_download() as download:
+                page.click('#step')
+            path=Path(folder)/(mode+'.step')
+            download.value.save_as(path)
+            assert 'MANIFOLD_SOLID_BREP' in path.read_text()
+            try:
+                from OCP.STEPControl import STEPControl_Reader
+            except ImportError:
+                print('Install cadquery-ocp for optional solid validation')
+                continue
+            from OCP.BRepCheck import BRepCheck_Analyzer
+            from OCP.TopAbs import TopAbs_SOLID
+            from OCP.BRepGProp import BRepGProp
+            from OCP.GProp import GProp_GProps
+            reader=STEPControl_Reader()
+            reader.ReadFile(str(path))
+            assert reader.TransferRoots()==1
+            solid=reader.OneShape()
+            assert solid.ShapeType()==TopAbs_SOLID and BRepCheck_Analyzer(solid).IsValid()
+            props=GProp_GProps()
+            BRepGProp.VolumeProperties_s(solid,props,1e-6)
+            assert props.Mass()>0
+            print(mode,'STEP volume (mm³)',props.Mass())
+    page.click('#reset')
     close(data['extent'],914.4*(.1/pi)**.5)
     radius=data['R']/1000
     for r,c,W,re,phi,beta in data['rows']:
@@ -65,7 +97,7 @@ with sync_playwright() as pw:
     # Linear wall ramps of 100 mm each give 0.4 m effective width.
     result=setup(width=500,height=500,flow=.8,block=100)
     close(result['extent'],140)
-    assert setup(flow=2) is None and page.is_disabled('#stl')
+    assert setup(flow=2) is None and page.is_disabled('#stl') and page.is_disabled('#step')
     close(setup(units='unknown',mapped=True,band=120)['extent'],120)
     assert setup(band=230) is None
     close(setup(setup='open',mapped=False,units='si',flow=5*pi*.15**2)['extent'],110)
