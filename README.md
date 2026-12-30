@@ -21,11 +21,11 @@ Measure the box **width and height across the wind**. Use the empty test plane w
 | Best example per stage count | Loaded generator RPM | Estimated load power |
 |---|---:|---:|
 | Direct | 1,823 | 0.923 W |
-| One stage, 36 teeth driving 20 | 2,089 | 1.213 W |
+| One stage, 36 teeth driving 20 | 2,090 | 1.213 W |
 | Two stages | 2,004 | 1.116 W |
 | Three stages | 1,923 | 1.027 W |
 
-The **Predicted electrical power** panel shows watts delivered to the external resistor. Expand **How power is calculated** to see the voltages, current and losses for your settings.
+The **Predicted electrical power** panel shows estimated steady-state watts delivered to the external resistor after the rotor settles. Startup and gusts are excluded. For instantaneous power measure voltage and current together and multiply them. At a constant 1.213 W for 60 seconds, the load receives about 72.8 joules. Expand **How power is calculated** to see the voltages, current and losses for your settings.
 
 A speed increaser trades torque for speed. More gearing also makes the electrical load harder for the rotor to turn. **Replace the example motor and load** before buying gears. The winning ratio depends on both. These are model calculations, not test results.
 
@@ -60,7 +60,11 @@ The model rejects Q above VWH or an inferred band that leaves no room. A speed d
 
     chord = 8πr a(1−a) (V/Wᵣ)² / (B Cl cos φ)
 
-Use the smaller of this value, 0.22R and 1.5r for packaging. At capped stations the ideal thrust match no longer holds. Assume Cl = 0.8 at 5° as a placeholder. Check this against low-Reynolds-number polars. The model omits drag, wake swirl and finite blade losses in sizing. Choosing the best airfoil requires comparing measured or validated polars over the actual Reynolds range. The calculation cannot rank airfoils from airflow alone.
+Call this ideal chord c₀. To avoid corners where the packaging limits take over, blend them smoothly using
+
+    c = (c₀⁻¹² + (0.22R)⁻¹² + (1.5r)⁻¹²)^(−1/12)
+
+The exponent 12 is a design choice. This keeps the chord below all three limits while rounding the shoulder. It reduces chord by about 5.6% where two equal limits dominate. The blended geometry departs from the ideal thrust match. Assume Cl = 0.8 at 5° as a placeholder. Check this against low-Reynolds-number polars. The model omits drag, wake swirl and finite blade losses in sizing. Choosing the best airfoil requires comparing measured or validated polars over the actual Reynolds range. The calculation cannot rank airfoils from airflow alone.
 
 **Gearing.** Assume a permanent-magnet DC generator with open-circuit speed constant Kv = 500 RPM/V, winding resistance 2 Ω, resistive load 10 Ω, 92% mechanical efficiency per stage and example screening limits of 5,000 generator RPM and 1 A. Measure Kv from unloaded RPM divided by open-circuit volts. Use manufacturer data for limits. Batteries, rectifiers, controllers and generator friction require different models.
 
@@ -135,9 +139,13 @@ If a direct-drive generator works well near 600 RPM under load, try λ ≈ 3.46 
 
 ### Follow one slice through the math
 
-Blade Lab uses 41 equally spaced stations. It scales a **NACA 4408** section at each one. The first 4 means the centerline bows by 4% of chord, the second 4 puts that maximum at 40% back from the nose, and 08 gives about 8% maximum thickness. At the 20 mm tip that's only **1.6 mm** at the thickest point.
+Blade Lab starts at 41 stations and doubles the interval count, using at least 81 stations. It compares the chord and all 120 section outline points at each new midpoint with linear interpolation between its neighbors. Refinement stops when the largest change is at most 0.005 mm, or at 641 stations with a warning if the target is missed. This is a sampling check, not a manufacturing tolerance or a bound on every point of the STEP surface.
 
-Try station 27, counting the root as zero. It's 67.5% along the exposed blade and 70.5% of the way out from the shaft. Those percentages use different starting points.
+For the automatic default, the largest midpoint chord changes at 41, 81, 161 and 321 stations are 0.152, 0.049, 0.014 and 0.0036 mm. The STEP loft uses a natural cubic spline along the span so slope and curvature stay continuous through station boundaries.
+
+Blade Lab samples the span at equal intervals. It scales a **NACA 4408** section at each one. The first 4 means the centerline bows by 4% of chord, the second 4 puts that maximum at 40% back from the nose, and 08 gives about 8% maximum thickness. At the 20 mm tip that's only **1.6 mm** at the thickest point.
+
+In the manual example, select the station at 193.75 mm radius. It's 67.5% along the exposed blade and 70.5% of the way out from the shaft. Those percentages use different starting points.
 
 | Quantity | Calculation | Example |
 |---|---|---:|
@@ -164,7 +172,7 @@ Wind power crossing the nominal disk is ½ × density × πR² × wind speed³ =
 
 ## 4. Turn the shape into a part
 
-1. **Download Blade STEP for CAD.** It contains one solid in millimetres with two cubic spline surfaces through all 41 stations and flat end caps. Check its span against the calculator and measure the final sweep in CAD. Curves between samples can extend slightly beyond the mesh. The sharp trailing edge and root need fabrication work. The CSV lists stations and the optional STL is a triangulated version. Import STL as mm. The original repository STL uses a different scale and geometry.
+1. **Download Blade STEP for CAD.** It contains one solid in millimetres with two cubic spline surfaces through all computed stations and flat end caps. Check its span against the calculator and measure the final sweep in CAD. Curves between samples can extend slightly beyond the mesh. The sharp trailing edge and root need fabrication work. The CSV lists stations and the optional STL is a triangulated version. Import STL as mm. The original repository STL uses a different scale and geometry.
 2. **Orient the blade.** In the export, +Z runs from shaft toward tip, +Y points downstream and the blade travels toward −X at this position. The quarter-chord line is the stacking axis. The rounded nose leads. At positive pitch the nose sits upstream of the tail. Rotate copies around Y by 360° divided by blade count. Mirroring just one blade reverses its handedness.
 3. **Build the attachment in CAD.** In Onshape or another CAD tool, model the actual shaft, hub and fasteners. If mesh editing is awkward, loft matching 4408 profiles through the CSV stations, rotating each around its quarter chord. Add a sturdy root with a smooth fillet into the blade. Reserve room for fasteners and a way to set equal pitch. Recheck the sweep and rear clearance. The steep modeled inner sections may need to give way to the mount.
 4. **Print a short tip sample first.** The mathematical profile closes to a sharp edge. Inspect the slicer's layer preview. If the tail vanishes, truncate or thicken it consistently and recheck the chord. Check the nose for flat spots. Print a root fit sample before committing to a set.
