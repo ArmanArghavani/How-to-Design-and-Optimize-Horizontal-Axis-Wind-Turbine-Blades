@@ -32,6 +32,10 @@ select{padding:8px;background:#eff4f0;border:1px solid #ccdcd3;border-radius:7px
 <label>Chord<select id="shape"><option>Auto</option><option>Manual</option></select></label>
 <div id="manual" hidden></div>
 <small>Auto balances ideal annular thrust with lift and caps chord for packaging. Use manual for the guide’s 60 → 20 mm example.</small></details>
+<details open><summary>Blade root joint</summary>
+<label>Include pin socket<input id="mount" type="checkbox" checked></label>
+<div id="socketFields"></div><div id="socketInfo"></div>
+<small>Calibrate with a print sample. Negative adjustment narrows the bore. Use positive mechanical retention and a guard for spinning tests.</small></details>
 <details><summary>Generator &amp; load</summary><div id="motor"></div>
 <small>Illustrative permanent-magnet DC generator. Replace every assumption with measurements. Kv is open-circuit RPM per volt. Limits are example screening values only.</small></details>
 </form>
@@ -49,7 +53,7 @@ select{padding:8px;background:#eff4f0;border:1px solid #ccdcd3;border-radius:7px
 <section><h2>04 &nbsp; CAD stations</h2>
 <p>Distances from shaft center. Positive pitch places the rounded nose upstream. <span id="refinement"></span></p>
 <div style="overflow:auto;max-height:420px"><table id="grid"></table></div>
-<p><small>STEP exports a spline solid and STL exports a triangle mesh. Both represent one aerodynamic loft in mm with a sharp trailing edge. Add a reinforced mount, check clearances and adapt thin features in CAD. Have a supervisor review the design and use a guarded test rig. Target RPM is neither a speed limit nor a prediction.</small></p></section>
+<p><small>STEP exports a spline solid and STL exports a triangle mesh. Both represent one aerodynamic loft in mm with a sharp trailing edge. Verify the mount, check clearances and adapt thin features in CAD. Have a supervisor review the design and use a guarded test rig. Target RPM is neither a speed limit nor a prediction.</small></p></section>
 <script>
 'use strict'
 const $=id=>document.getElementById(id), {sin,cos,atan,atan2,hypot,PI,sqrt}=Math, deg=PI/180
@@ -65,7 +69,8 @@ field('edges','block','Disk area cap (%)',10,1,100)
 field('measured','band','Worst edge (mm)',50,0,5000)
 field('size','diam','Max diameter (mm)',550,50,2000)
 field('size','gap','Side margin (mm)',10,0,1000)
-field('size','hubR','Hub radius (mm)',25,1,999)
+field('socketFields','fit','Bore offset (mm)',0,-.5,.5,.01)
+field('size','hubR','Airfoil start (mm)',25,1,999)
 field('size','tsr','Design speed ratio',4,2,10)
 field('size','lift','Sizing Cl',.8,.2,2)
 field('size','attack','Attack (°)',5,-5,15)
@@ -243,7 +248,23 @@ const foil=Array.from({length:120},(_,i)=>profile(i))
 function smoothCap(...lengths){
  return lengths.reduce((sum,v)=>sum+v**-12,0)**(-1/12)
 }
+// Radial socket, centred on the quarter-chord axis. All dimensions in mm.
+function socket(){
+ if(!$('mount').checked)return null
+ const bore=(6+num('fit'))/2,base=hub-14,angle=rows[0].beta
+ function circle(radius,z){
+ return Array.from({length:120},(_,j)=>{
+ const t=angle+j*PI/60
+ return [radius*cos(t),radius*sin(t),z]
+ })
+ }
+ return {base,bore,bottom:circle(6,base),shoulder:circle(6,base+8),
+         mouth:circle(bore,base),floor:circle(bore,base+6)}
+}
 function calculate(){
+ const mounted=$('mount').checked
+ $('fit').disabled=!mounted
+ $('socketInfo').textContent=''
  const engineering=$('model').value==='bem'
  $('cp').disabled=engineering
  $('cp').parentElement.hidden=engineering
@@ -327,6 +348,14 @@ function calculate(){
  extent=Math.max(...rows.map(sweep))
  if(extent>bound+1e-7||R<=h+1||rows.some(s=>s.ring.some(([x,y,z])=>Math.abs(x)>=z*Math.tan(PI/B))))
  return pause('Blade exceeds its envelope or sector. Reduce chord, enlarge the box or change the hub.')
+ const joint=socket()
+ if(joint&&(joint.base<4||hypot(h-6,6)>extent))return pause('For the 14 mm mount set Airfoil start to at least 18 mm or turn off the socket.')
+ $('socketInfo').innerHTML=joint?`<svg viewBox="0 0 240 136" width="100%" role="img" aria-label="Section through the blind pin socket">
+ <path fill="#83cabe" stroke="#174747" d="M52 20H132L192 65V95L132 140H52Z" transform="translate(0 -4) scale(1 .85)"/>
+ <rect x="51" y="${64-8.5*joint.bore}" width="61" height="${17*joint.bore}" fill="white" stroke="#174747"/>
+ <path d="M4 64H213" stroke="#174747" stroke-dasharray="4 3"/>
+ <text x="5" y="56" font-size="13">Ø${(joint.bore*2).toFixed(2)}</text><text x="59" y="82" font-size="12">6 deep</text><text x="118" y="58" font-size="12">Blade →</text>
+ </svg><small>Ø12 mm boss · 8 mm barrel · 6 mm transition. Socket opens toward the shaft at radius ${+joint.base.toFixed(2)} mm. Total part length ${(R-joint.base).toFixed(2)} mm. Central hub separate.</small>`:'Bare airfoil only'
  $('csv').disabled=$('step').disabled=$('stl').disabled=false
  const area=PI*(R/1000)**2,N=30000*L*V/(PI*R)
  const fmt=v=>Number(v.toPrecision(4))
@@ -386,6 +415,16 @@ function rotor(){
  for(let j=0;j<blades;j++){
  const b=j*2*PI/blades
  const project=([x,y,z])=>[k*((x*cos(b)+z*sin(b))*cos(a)+y*sin(a)),k*(x*sin(b)-z*cos(b))]
+ const mount=socket()
+ if(mount){
+ for(const ring of [mount.bottom,mount.shoulder])polygon(ctx,ring.map(project),'#68aaa7')
+ for(const [a,b] of [[mount.bottom,mount.shoulder],[mount.shoulder,rows[0].ring]]){
+ for(let i=0;i<120;i++){
+ const n=(i+1)%120
+ polygon(ctx,[a[i],a[n],b[n],b[i]].map(project),'#77b8b0','#77b8b0')
+ }
+ }
+ }
  const strips=rows.map(s=>s.ring.map(project))
  for(let i=0;i<rows.length-1;i++){
  const s=strips[i],t=strips[i+1],g=ctx.createLinearGradient(...s[60],...s[0])
@@ -396,7 +435,7 @@ function rotor(){
  if(!j){ctx.lineWidth=3;polygon(ctx,strips[+$('probe').value],'#ffb55b','#ffb55b');ctx.lineWidth=1}
  }
  for(const [r,color] of [[1,'#81a6aa'],[.82,'#315864'],[.34,'#f9b35e']]){
- ctx.beginPath();ctx.ellipse(0,0,k*hub*r*cos(a),k*hub*r,0,0,2*PI);ctx.fillStyle=color;ctx.fill()
+ ctx.beginPath();ctx.ellipse(0,0,k*(socket()?.base??hub)*r*cos(a),k*(socket()?.base??hub)*r,0,0,2*PI);ctx.fillStyle=color;ctx.fill()
  }
 }
 const values=s=>[s.r.toFixed(3),s.c.toFixed(3),(s.beta/deg).toFixed(3),(s.phi/deg).toFixed(3),s.W.toFixed(3),s.re]
@@ -440,8 +479,20 @@ function mesh(){
  face(a[j],a[k],b[k]);face(a[j],b[k],b[j])
  }
  }
+ const mount=socket()
+ if(mount){
+ const {bottom,shoulder,mouth,floor,base}=mount
+ for(const [a,b] of [[bottom,shoulder],[shoulder,rows[0].ring],[mouth,bottom],[floor,mouth]]){
+ for(let j=0;j<120;j++){
+ const k=(j+1)%120
+ face(a[j],a[k],b[k]);face(a[j],b[k],b[j])
+ }
+ }
+ for(let j=0;j<120;j++)face(floor[(j+1)%120],floor[j],[0,0,base+6])
+ }
  // Bridge corresponding upper and lower samples to close each end.
  for(const end of [0,rows.length-1]){
+ if(mount&&!end)continue
  const ring=rows[end].ring
  function cap(i,j,k){const p=[ring[i],ring[j],ring[k]];face(...(end?p:p.reverse()))}
  for(let i=0;i<60;i++){
@@ -496,10 +547,15 @@ function bladeStep(){
  return add("EDGE_CURVE('',"+a+","+b+","+curve+",.T.)")
  }
  const faces=[],ends=[[],[]],rails=[]
- function face(surface,edges,sense='.T.'){
+ function face(surface,edges,sense='.T.',inner=null){
  const loop=add("EDGE_LOOP('',"+list(edges.map(([e,forward])=>add("ORIENTED_EDGE('',*,*,"+e+","+(forward?'.T.':'.F.')+")")))+")")
  const bound=add("FACE_OUTER_BOUND('',"+loop+",.T.)")
- faces.push(add("ADVANCED_FACE('',("+bound+"),"+surface+","+sense+")"))
+ let bounds=bound
+ if(inner){
+ const hole=add("EDGE_LOOP('',"+list(inner.map(([e])=>add("ORIENTED_EDGE('',*,*,"+e+",.T.)")))+")")
+ bounds+=','+add("FACE_BOUND('',"+hole+",.T.)")
+ }
+ faces.push(add("ADVANCED_FACE('',("+bounds+"),"+surface+","+sense+")"))
  }
  const sections=rows.map(s=>[...s.ring,s.ring[0]])
  for(const side of [0,1]){
@@ -510,7 +566,47 @@ function bladeStep(){
  for(const i of [0,1])ends[i].push(edge(vertices[i][side],vertices[i][1-side],net.map(col=>col[i*(rows.length+1)]),mu,ku))
  face(skin,[[ends[0][side],true],[rails[1-side],true],[ends[1][side],false],[rails[side],false]])
  }
- face(add("PLANE('',"+axis(hub)+")"),ends[0].map(e=>[e,false]),'.F.')
+ const mount=socket()
+ if(!mount)face(add("PLANE('',"+axis(hub)+")"),ends[0].map(e=>[e,false]),'.F.')
+ else{
+ const {bottom,shoulder,mouth,floor,base,bore}=mount
+ const split=ring=>[vertex(ring[0]),vertex(ring[60])]
+ const bot=split(bottom),top=split(shoulder),hole=split(mouth),stop=split(floor)
+ const line=(a,b,length)=>{
+ const vector=add("VECTOR('',"+z+","+real(length)+")")
+ const loc=add("LINE('',"+point(a[1])+","+vector+")")
+ return add("EDGE_CURVE('',"+a[0]+","+b+","+loc+",.T.)")
+ }
+ const circleEdges=(v,h)=>{
+ const circle=add("CIRCLE('',"+axis(h)+","+real(bore)+")")
+ return [0,1].map(i=>add("EDGE_CURVE('',"+v[i]+","+v[1-i]+","+circle+",.T.)"))
+ }
+ const rim=circleEdges(hole,base),cap=circleEdges(stop,base+6)
+ const cylinder=add("CYLINDRICAL_SURFACE('',"+axis(base)+","+real(bore)+")")
+ const walls=[0,1].map(i=>line([hole[i],mouth[60*i]],stop[i],6))
+ const stem=[0,1].map(i=>line([bot[i],bottom[60*i]],top[i],8))
+ const sides=[0,1].map(i=>edge(top[i],vertices[0][i],controls([shoulder[60*i],rows[0].ring[60*i]]).map(point),'(4,4)','(0.,1.)'))
+ const outline=[]
+ for(const i of [0,1]){
+ const other=1-i
+ const ringControls=ring=>controls([...ring,ring[0]].slice(i*60,i*60+61)).map(point)
+ const lower=ringControls(bottom),upper=ringControls(shoulder),foilEdge=ringControls(rows[0].ring)
+ const low=edge(bot[i],bot[other],lower,mu,ku)
+ const high=edge(top[i],top[other],upper,mu,ku)
+ outline.push([low,false])
+ function bridge(a,b,from,to,rails){
+ const net=a.map((p,j)=>list([p,b[j]]))
+ const skin=add("B_SPLINE_SURFACE_WITH_KNOTS('',3,1,"+list(net)+",.UNSPECIFIED.,.F.,.F.,.F.,"+mu+",(2,2),"+ku+",(0.,1.),.UNSPECIFIED.)")
+ face(skin,[[from,true],[rails[other],true],[to,false],[rails[i],false]])
+ }
+ bridge(lower,upper,low,high,stem)
+ bridge(upper,foilEdge,high,ends[0][i],sides)
+ face(cylinder,[[rim[i],false],[walls[i],true],[cap[i],true],[walls[other],false]],'.F.')
+ }
+ face(add("PLANE('',"+axis(base)+")"),outline,'.F.',rim.map(e=>[e,true]))
+ face(add("PLANE('',"+axis(base+6)+")"),cap.map(e=>[e,false]),'.F.')
+ }
+
  face(add("PLANE('',"+axis(R)+")"),ends[1].map(e=>[e,true]))
  const shell=add("CLOSED_SHELL('',"+list(faces)+")")
  const solid=add("MANIFOLD_SOLID_BREP('NACA 4408',"+shell+")")
