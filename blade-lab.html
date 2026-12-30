@@ -60,10 +60,10 @@ const $=id=>document.getElementById(id), {sin,cos,atan,atan2,hypot,PI,sqrt}=Math
 function field(group,id,name,value,min,max,step='any'){
  $(group).insertAdjacentHTML('beforeend',`<label>${name}<input id="${id}" required type="number" min="${min}" max="${max}" step="${step}" value="${value}"></label>`)
 }
-field('basic','width','Box width (mm)',914.4,50,10000)
-field('basic','height','Box height (mm)',914.4,50,10000)
+field('basic','width','Box width (mm)',3000,50,10000)
+field('basic','height','Box height (mm)',3000,50,10000)
 field('basic','wind','Core wind (m/s)',5,.1,40)
-field('volume','flow','Volume / time',7995,.000001,1e7)
+field('volume','flow','Volume / time',86053,.000001,1e7)
 field('edges','run','Upstream wall (mm)',1000,1,50000)
 field('edges','block','Disk area cap (%)',10,1,100)
 field('measured','band','Worst edge (mm)',50,0,5000)
