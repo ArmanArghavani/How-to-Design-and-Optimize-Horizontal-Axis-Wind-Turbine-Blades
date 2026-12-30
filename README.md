@@ -25,6 +25,8 @@ Measure the box **width and height across the wind**. Use the empty test plane w
 | Two stages | 2,004 | 1.116 W |
 | Three stages | 1,923 | 1.027 W |
 
+The **Predicted electrical power** panel shows watts delivered to the external resistor. Expand **How power is calculated** to see the voltages, current and losses for your settings.
+
 A speed increaser trades torque for speed. More gearing also makes the electrical load harder for the rotor to turn. **Replace the example motor and load** before buying gears. The winning ratio depends on both. These are model calculations, not test results.
 
 ### Find the usable flow region
@@ -76,7 +78,7 @@ For fixed efficiency, RPM is proportional to G/(P + kG²), with k = D/G². Its d
 
 Compare direct drive and every unordered combination of one to three stages with 21–80 tooth drivers turning 20-tooth pinions. Multiply stage ratios and efficiencies. Reject excess generator speed or current, then maximize loaded RPM. Gear order is equivalent only under the assumed constant losses. Check actual center distances, tooth loads, shaft strength, startup, open-circuit runaway and permissible rotor speed separately. Never rely on electrical load alone to prevent overspeed.
 
-Run [validate.py](validate.py) with Python 3, Playwright and Chromium to reproduce the numerical checks.
+Run [validate.py](validate.py) with Python 3, Playwright and Chromium to reproduce the numerical checks. Install `cadquery-ocp` to also import and validate both automatic and manual STEP solids.
 
 </details>
 
@@ -162,7 +164,7 @@ Wind power crossing the nominal disk is ½ × density × πR² × wind speed³ =
 
 ## 4. Turn the shape into a part
 
-1. **Save your settings and download both files.** The CSV lists the stations. The STL contains one closed airfoil loft in millimetres. STL files do not store units. Import as mm and verify the 250 mm example span. The original repository STL uses a different scale and geometry.
+1. **Download Blade STEP for CAD.** It contains one solid in millimetres with two cubic spline surfaces through all 41 stations and flat end caps. Check its span against the calculator and measure the final sweep in CAD. Curves between samples can extend slightly beyond the mesh. The sharp trailing edge and root need fabrication work. The CSV lists stations and the optional STL is a triangulated version. Import STL as mm. The original repository STL uses a different scale and geometry.
 2. **Orient the blade.** In the export, +Z runs from shaft toward tip, +Y points downstream and the blade travels toward −X at this position. The quarter-chord line is the stacking axis. The rounded nose leads. At positive pitch the nose sits upstream of the tail. Rotate copies around Y by 360° divided by blade count. Mirroring just one blade reverses its handedness.
 3. **Build the attachment in CAD.** In Onshape or another CAD tool, model the actual shaft, hub and fasteners. If mesh editing is awkward, loft matching 4408 profiles through the CSV stations, rotating each around its quarter chord. Add a sturdy root with a smooth fillet into the blade. Reserve room for fasteners and a way to set equal pitch. Recheck the sweep and rear clearance. The steep modeled inner sections may need to give way to the mount.
 4. **Print a short tip sample first.** The mathematical profile closes to a sharp edge. Inspect the slicer's layer preview. If the tail vanishes, truncate or thicken it consistently and recheck the chord. Check the nose for flat spots. Print a root fit sample before committing to a set.
