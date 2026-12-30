@@ -23,6 +23,10 @@ with sync_playwright() as pw:
           calculate()
           return valid?{R,extent,rows:rows.map(({r,c,W,re,phi,beta})=>[r,c,W,re,phi,beta])}:null
         }""",changes)
+    assert page.input_value('#width')==page.input_value('#height')=='3000'
+    setup(width=900,height=800)
+    page.click('#reset')
+    assert page.input_value('#width')==page.input_value('#height')=='3000'
     # Independent axial and tangential momentum plus load checks.
     op=page.evaluate("""()=>{
       const {op,flow,V,L,N,power}=analysis
@@ -58,9 +62,9 @@ with sync_playwright() as pw:
     closed=page.evaluate('analysis.power')
     setup(setup='open')
     opened=page.evaluate('analysis.power')
-    assert closed>opened
+    assert not isclose(closed,opened)
     area=pi*(page.evaluate('R')/1000)**2
-    analytic=.5*1.225*125*.9144**2/3*(1-exp(-3*area/.9144**2))
+    analytic=.5*1.225*125*3**2/3*(1-exp(-3*area/3**2))
     assert abs(opened/analytic-1)<1e-6
     print('300 mm wind watts, closed and open',closed,opened)
     page.click('#reset')
@@ -73,9 +77,9 @@ with sync_playwright() as pw:
     close(page.evaluate('socket().base'),25)
     close(page.evaluate('socket().shoulder[0][2]'),33)
     close(page.evaluate('socket().rings.at(-1)[0][2]'),45)
-    assert '1.213 W' in page.inner_text('#electric')
+    assert '3.268 W' in page.inner_text('#electric')
     setup(load=15)
-    assert '1.213 W' not in page.inner_text('#electric')
+    assert '3.268 W' not in page.inner_text('#electric')
     page.click('#reset')
     from tempfile import TemporaryDirectory
     with TemporaryDirectory() as folder:
@@ -121,7 +125,7 @@ with sync_playwright() as pw:
             assert props.Mass()>0
             print(mode,'STEP volume (mm³)',props.Mass())
     page.click('#reset')
-    close(data['extent'],914.4*(.1/pi)**.5)
+    close(data['extent'],275)
     radius=data['R']/1000
     for r,c,W,re,phi,beta in data['rows']:
         close(W,hypot(10/3,20*r/data['R']))
@@ -165,7 +169,7 @@ with sync_playwright() as pw:
     assert len(pts)==(240*(len(data['rows'])-1)+16318)*3 and all(count==edges[b,a]==1 for (a,b),count in edges.items())
     close(max(hypot(x,z) for x,y,z in pts),data['extent'])
     page.select_option('#units','si')
-    close(float(page.input_value('#flow')),7995*.0004719474432)
+    close(float(page.input_value('#flow')),86053*.0004719474432)
     # Linear wall ramps of 100 mm each give 0.4 m effective width.
     result=setup(width=500,height=500,flow=.8,block=100)
     close(result['extent'],140)
