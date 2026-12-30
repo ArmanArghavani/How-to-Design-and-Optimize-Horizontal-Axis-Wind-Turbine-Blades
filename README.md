@@ -8,15 +8,87 @@ Check the scoring sheet. If the judges measure electrical power, the slower roto
 
 **[Get Blade Lab](blade-lab.html)** · Open the file on GitHub, click **Download raw file**, then open the saved HTML in a browser. It works offline. You can complete the first design with this calculator, a CAD program and a slicer. QBlade is optional.
 
-> **Try this first.** Leave the example settings in place. Move the section slider from root to tip. Watch the blade flatten. Then change the tip speed ratio from 4 to 5. The target speed rises and the blade gets flatter again. By the end of this guide you'll know why, and how to decide which version to print.
+> **Try this first.** Leave the example settings in place. Move the section slider from root to tip. Watch the blade flatten. Then open **Rotor & airfoil** and change the design speed ratio from 4 to 5. The target speed rises and the blade gets flatter again. By the end of this guide you'll know why, and how to decide which version to print.
 
 [Plan](#1-start-with-the-test-rig) · [Shape](#2-read-a-blade-from-root-to-tip) · [Calculate](#3-build-your-first-design) · [Print](#4-turn-the-shape-into-a-part) · [Test](#5-find-the-better-blade) · [Simulate](#6-go-further-with-qblade)
+
+## From airflow to a first prototype
+
+Measure the box **width and height across the wind**. Use the empty test plane where the rotor will sit. Enter the steady core speed, then choose closed tunnel or open air. If you know volume flow Q, enter CFM (cubic feet per minute) or m³/s. Otherwise leave **Estimate** selected. A fan rating at zero back pressure is usually a poor substitute for measured tunnel flow.
+
+**With the defaults**, a 914.4 mm square closed tunnel at 5 m/s gives a 326.28 mm maximum sweep, 137.21 mm exposed blade length and 1,177 design RPM. Why smaller than the 550 mm allowed diameter? The default disk area cap is 10% of the test section. That is a configurable screening choice, not a universal threshold. The calculator treats the rotor size as a hard upper limit. If the diameter is mandatory and the footprint is smaller, discuss the conflict with the organizer before building.
+
+| Best example per stage count | Loaded generator RPM | Estimated load power |
+|---|---:|---:|
+| Direct | 1,823 | 0.923 W |
+| One stage, 36 teeth driving 20 | 2,089 | 1.213 W |
+| Two stages | 2,004 | 1.116 W |
+| Three stages | 1,923 | 1.027 W |
+
+A speed increaser trades torque for speed. More gearing also makes the electrical load harder for the rotor to turn. **Replace the example motor and load** before buying gears. The winning ratio depends on both. These are model calculations, not test results.
+
+### Find the usable flow region
+
+1. With the rig operator, traverse the empty test plane on a grid. Include the center, four edges, corners and proposed tip path. Use the competition fan setting and record repeated readings at each location.
+2. Compare local mean speed with core speed. With a sufficiently fast sensor, compute turbulence intensity as the standard deviation of axial speed divided by its local mean. A slow handheld meter can miss fluctuations. As an example screening rule, flag speed deviations above 5% or intensity above 5%. Agree thresholds with the operator.
+3. Mark the largest centered clean region. Measure how far inward each bad edge extends. Enter the **largest** distance under Flow edges → Use measured edge. For a round jet include the inward distance from the jet rim. The model applies one conservative width on all sides. Check interior wakes separately. A single edge distance cannot describe a wake through the middle.
+4. Check the highlighted footprint. Allow additional mechanical margin for flex, mounting and measurement error. Verify tunnel depth, upstream obstructions and downstream clearance separately.
+
+<details>
+<summary>Flow and footprint equations</summary>
+
+Use metres, seconds and m³/s. One CFM is 0.0004719474432 m³/s. Flow is the integral of axial speed over area. Wind power is ½ρ times the integral of speed cubed over the disk for steady axial flow. They are different integrals. Multiplying disk wind power by total tunnel flow would count the air twice.
+
+**Closed tunnel.** Assume a constant core speed V and a linear rise from zero to V over a band d on each wall. Multiply the horizontal and vertical profiles at corners. The integral gives Q = V(W − d)(H − d). For known Q, solve the smaller root
+
+    d = (W + H − √((W − H)² + 4Q/V)) / 2
+
+The model rejects Q above VWH or an inferred band that leaves no room. A speed deficit alone does not measure turbulence. For an unmeasured edge, screen with the largest of d, 5% of the smaller box dimension and two approximate smooth flat-plate boundary layer thicknesses. For upstream wall length x, Reₓ = ρVx/μ, use 5x/√Reₓ and 0.37x/Reₓ^0.2. These laminar and turbulent estimates assume negligible pressure gradient and idealized development from a leading edge. Real contractions, screens, roughness and merging layers can invalidate them. The default x is 1 m. With Q unknown, estimate Q from the assumed band. With measured edges, the map replaces the estimates.
+
+**Open air.** With known Q assume a centered circular uniform jet of equivalent radius √(Q/πV). Exclude 20% of that radius for mixing and 10% of the smaller box dimension at each box edge, unless mapped. Without Q, assume uniform supply across the box for Q = VWH and use only the box edge screen. A jet at a distance can spread or entrain more air, so measure at the rotor.
+
+**Fit.** Choose the smallest radius allowed by the diameter cap, the remaining box half-width and half-height, and either the open jet core or the closed tunnel blockage limit √(area cap × WH/π). Subtract mechanical clearance from the box and jet cores. Solve for the nominal tip station by bisection so the farthest tip corner fits. Check all mesh vertices and blade sectors before export. This maximizes span within these geometric assumptions. It does not optimize speed across different diameters.
+
+</details>
+
+<details>
+<summary>Automatic chord, generator speed and electrical power equations</summary>
+
+**Shape.** Use three NACA 4408 blades as a printable design candidate. At each radius r, equate annular thrust per unit radius, 4πρrV²a(1−a), to the projected lift of B blades, ½ρB Wᵣ² c Cl cos φ. Here Wᵣ is relative speed, φ is inflow angle and a = ⅓. This gives
+
+    chord = 8πr a(1−a) (V/Wᵣ)² / (B Cl cos φ)
+
+Use the smaller of this value, 0.22R and 1.5r for packaging. At capped stations the ideal thrust match no longer holds. Assume Cl = 0.8 at 5° as a placeholder. Check this against low-Reynolds-number polars. The model omits drag, wake swirl and finite blade losses in sizing. Choosing the best airfoil requires comparing measured or validated polars over the actual Reynolds range. The calculation cannot rank airfoils from airflow alone.
+
+**Gearing.** Assume a permanent-magnet DC generator with open-circuit speed constant Kv = 500 RPM/V, winding resistance 2 Ω, resistive load 10 Ω, 92% mechanical efficiency per stage and example screening limits of 5,000 generator RPM and 1 A. Measure Kv from unloaded RPM divided by open-circuit volts. Use manufacturer data for limits. Batteries, rectifiers, controllers and generator friction require different models.
+
+Let N be design rotor RPM, G generator RPM divided by rotor RPM, η total transmission efficiency, and x actual rotor RPM divided by N. Assume peak shaft power P = 0.25 × disk wind power at N. For 0 ≤ x ≤ 2 use a trial power curve P x(2−x). This curve is an assumption independent of the loft. Replace it with measured shaft data for trustworthy optimization.
+
+    Generated EMF = G N x / Kv
+    Current I = EMF / (winding resistance + load resistance)
+    Required rotor power = D x²
+    D = (G N / Kv)² / ((winding resistance + load resistance) η)
+    Positive operating point from P x(2−x) = D x² gives x = 2P / (P + D)
+    Generator RPM = G N x
+    Load watts = I² × load resistance
+
+For fixed efficiency, RPM is proportional to G/(P + kG²), with k = D/G². Its derivative changes sign at D = P. That explains why adding gears eventually slows the loaded generator. At fixed resistance and Kv, the fastest feasible generator also produces the most load power in this model.
+
+Compare direct drive and every unordered combination of one to three stages with 21–80 tooth drivers turning 20-tooth pinions. Multiply stage ratios and efficiencies. Reject excess generator speed or current, then maximize loaded RPM. Gear order is equivalent only under the assumed constant losses. Check actual center distances, tooth loads, shaft strength, startup, open-circuit runaway and permissible rotor speed separately. Never rely on electrical load alone to prevent overspeed.
+
+Run [validate.py](validate.py) with Python 3, Playwright and Chromium to reproduce the numerical checks.
+
+</details>
+
+### Follow the original 550 mm example
+
+The rest of this guide uses the original **manual taper** for easy hand calculations. To reproduce it approximately, set the disk cap to 30%, maximum diameter to 550.82 mm, and Chord to Manual with 60 and 20 mm endpoints. Keep the initial box and wind. These settings illustrate the original geometry, including the tip corners. Use the actual limits for your build.
 
 ## 1. Start with the test rig
 
 Write down the scoring formula, maximum **assembled** diameter, blade count rules, shaft and hub dimensions, generator, permitted load, wind settings, start procedure and time limit. Ask for the rig's speed limit and shutdown procedure. If your rules differ from this example, use your rules.
 
-| Blade Lab input | First prototype | How to choose yours |
+| Manual example | First prototype | How to choose yours |
 |---|---:|---|
 | Tunnel width × height | 914.4 × 914.4 mm | Measure the test section at the rotor. This example uses a 3 ft square tunnel. |
 | Wind speed | 5 m/s | Use the organizer's reference speed. If allowed, map the empty test section at the center and around the disk. |
@@ -80,9 +152,9 @@ Try station 27, counting the root as zero. It's 67.5% along the exposed blade an
 
 The calculator uses air density 1.225 kg/m³ and dynamic viscosity 0.000018 Pa·s. Reynolds number describes the balance between inertia and viscosity. It helps you find airfoil tests relevant to your scale. Here Re runs from roughly **15,500 to 32,600**. A full-size aircraft wing can behave very differently.
 
-**What changes what?** Changing chord changes thickness and Re. Changing blade count changes spacing and total blade area. Neither recalculates the assumed slowdown. At fixed λ, doubling wind speed doubles target RPM and Re while leaving the designed twist unchanged. Adding 2° offset increases pitch everywhere and reduces modeled attack from 5° to 3°. Real RPM can change too.
+**What changes what?** Changing chord changes thickness and Re. The calculator fixes blade count at three. Chord changes do not recalculate the assumed slowdown. At fixed geometry and λ, doubling wind speed doubles target RPM and Re while leaving the designed twist unchanged. Adding 2° offset increases pitch everywhere and reduces modeled attack from 5° to 3°. Real RPM can change too.
 
-This is a starting geometry with a chosen taper. It does not solve blade loads, optimize chord, predict startup or certify strength.
+The manual taper is a starting geometry. Neither mode verifies blade strength or predicts startup.
 
 ### Put a ceiling on expectations
 
