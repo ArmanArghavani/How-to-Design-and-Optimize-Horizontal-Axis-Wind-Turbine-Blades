@@ -14,39 +14,92 @@ input[type=number]{width:86px;font-variant-numeric:tabular-nums}input:invalid{bo
 button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#c6ebe0}
 .primary{background:#124c49;color:white}.primary:hover{background:#197568}
 canvas{width:100%;display:block}#view{background:radial-gradient(#214d53,#0d2c36);border-radius:12px;touch-action:none;cursor:grab;height:365px}
-#cut{height:155px}#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0;font-size:13px}
+#cut{height:155px}#stats,.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0;font-size:13px}
 b{display:block;font-size:22px}#notice{padding:12px;background:#fff2da;color:#794013;border-radius:8px;font-size:14px;margin-top:12px}
 input[type=range]{flex:1;accent-color:#158574;min-width:50px}table{width:100%;text-align:right;font:14px monospace;border-collapse:collapse;white-space:nowrap}td,th{padding:10px;border-bottom:1px solid #dbe3dd}tr.active{background:#d1f5e9}hr{border:0;border-top:1px solid #ddd;margin:18px 0}
-@media(max-width:800px){main{grid-template-columns:1fr}#stats{grid-template-columns:1fr 1fr}article,aside,section{padding:13px}#view{height:300px}}
-</style>
+@media(max-width:800px){main{grid-template-columns:1fr}#stats,.metrics{grid-template-columns:1fr 1fr}article,aside,section{padding:13px}#view{height:300px}}
+select{padding:8px;background:#eff4f0;border:1px solid #ccdcd3;border-radius:7px;color:inherit}summary{cursor:pointer;font-weight:600;margin:14px 0}b{font-size:18px} .metrics{gap:10px} #drive p{margin:12px 0} </style>
 <header><div><strong>WIND TUNNEL / NACA 4408</strong><h1>Blade Lab</h1></div><nav><button id="reset">Reset example</button><button id="csv">Station CSV</button><button id="stl" class="primary">Blade STL ↓</button></nav></header>
-<p>Design one blade, inspect the rotor, then test a matched set. Start with your competition limits.</p>
-<main><aside><form id="controls"><h2>01 &nbsp; Rotor & wind</h2></form>
-<small>Air density 1.225 kg/m³ · viscosity 1.8 × 10⁻⁵ Pa·s. Idealized axial slowdown of one third. No wake rotation.</small>
-<div id="notice" role="status"></div></aside>
+<p>Enter the available space and air supply. The model sizes a three-blade rotor within the fixed diameter limit and compares loaded generator speeds.</p>
+<main><aside><form id="controls"><h2>01 &nbsp; Test conditions</h2>
+<div id="basic"></div>
+<label>Flow setup<select id="setup"><option value="closed">Closed tunnel</option><option value="open">Open jet / air</option></select></label>
+<label>Airflow<select id="units"><option value="unknown">Estimate</option><option value="cfm">CFM</option><option value="si">m³/s</option></select></label>
+<div id="volume" hidden></div>
+<small>Use actual flow at the test plane. A fan’s free-air rating can overstate tunnel flow. Enter core speed at the empty rotor plane. Estimate uses tapered edges in a tunnel and uniform box flow in open air.</small>
+<details><summary>Flow edges &amp; clearance</summary><div id="edges"></div><label>Use measured edge<input type="checkbox" id="mapped"></label><div id="measured"></div><small>Measure from each wall to steady, uniform flow. Enter the largest exclusion. Upstream wall length starts at the test section entrance. The 10% blockage cap is an adjustable design choice.</small></details>
+<details><summary>Rotor &amp; airfoil</summary><div id="size"></div>
+<label>Chord<select id="shape"><option>Auto</option><option>Manual</option></select></label>
+<div id="manual" hidden></div>
+<small>Auto balances ideal annular thrust with lift and caps chord for packaging. Use manual for the guide’s 60 → 20 mm example.</small></details>
+<details><summary>Generator &amp; load</summary><div id="motor"></div>
+<small>Illustrative permanent-magnet DC generator. Replace every assumption with measurements. Kv is open-circuit RPM per volt. Limits are example screening values only.</small></details>
+</form>
+<div id="foot"></div><div id="notice" role="status"></div>
+<small>Air density 1.225 kg/m³ · viscosity 1.8 × 10⁻⁵ Pa·s. One-third ideal slowdown, no wake rotation. No wall correction.</small>
+<details><summary>How estimates work</summary><small>Closed tunnel uses the largest of a 5% edge, flat-plate thickness and a linear edge deficit inferred from flow. Open air reserves 10% of the smaller width per edge and, with known flow, 20% of the equivalent jet radius. Mapped edges replace these guesses. No turbulence intensity is inferred.<br><br>Wind power = ½ρπR²V³. Shaft power = peak Cₚ × wind power × x(2−x), where x is actual RPM divided by design RPM. The gear search balances this with the generator load. See the guide for equations.</small></details></aside>
 <article><div class="row"><h2>02 &nbsp; Rotor preview</h2><nav><button id="front">Front</button><button id="tilt">Oblique</button></nav></div>
 <canvas id="view" aria-label="Rotor with selected blade station in orange"></canvas>
 <small>Approximate surface view. Drag sideways to turn the rotor. Dashed circle marks the nominal radius. Hub shown for scale.</small>
 <div id="stats"></div>
-<hr><div class="row"><h2>03 &nbsp; Inspect a section</h2><span id="where"></span></div>
+<hr><div id="drive"></div><hr><div class="row"><h2>03 &nbsp; Inspect a section</h2><span id="where"></span></div>
 <label>Root <input id="probe" type="range" min="0" max="40" value="27" aria-label="Station along blade"> Tip</label>
 <canvas id="cut" aria-label="Airfoil with chord line and relative flow direction"></canvas>
 <div id="details"></div></article></main>
 <section><h2>04 &nbsp; CAD stations</h2>
 <p>Distances from shaft center. Positive pitch places the rounded nose upstream. Use the CSV for all 41 sections.</p>
-<div style="overflow:auto"><table id="grid"></table></div>
+<div style="overflow:auto;max-height:420px"><table id="grid"></table></div>
 <p><small>STL exports one aerodynamic loft in mm with a sharp trailing edge. Add a reinforced mount, check clearances and adapt thin features in CAD. Have a supervisor review the design and use a guarded test rig. Target RPM is neither a speed limit nor a prediction.</small></p></section>
 <script>
 'use strict'
 const $=id=>document.getElementById(id), {sin,cos,atan,atan2,hypot,PI,sqrt}=Math, deg=PI/180
-const fields=[
- ['Rotor radius (mm)',275,20,1000],['Hub radius (mm)',25,1,999],['Blades',3,2,8],
- ['Wind (m/s)',5,0.1,30],['Tip speed ratio',4,0.5,12],['Tunnel width (mm)',914.4,1,5000],['Tunnel height (mm)',914.4,1,5000],
- ['Root chord (mm)',60,1,400],['Tip chord (mm)',20,1,400],['Target attack (°)',5,-10,20],['Pitch offset (°)',0,-20,20]]
-fields.forEach(([name,value,min,max],i)=>{
- if(i===7)$('controls').insertAdjacentHTML('beforeend','<hr><h2>Blade shape</h2><small>Chord is nose-to-tail width. Offset turns the entire blade after design.</small>')
- $('controls').insertAdjacentHTML('beforeend',`<label>${name}<input required type="number" min="${min}" max="${max}" step="${i===2?1:'any'}" value="${value}"></label>`)
-})
+function field(group,id,name,value,min,max,step='any'){
+ $(group).insertAdjacentHTML('beforeend',`<label>${name}<input id="${id}" required type="number" min="${min}" max="${max}" step="${step}" value="${value}"></label>`)
+}
+field('basic','width','Box width (mm)',914.4,50,10000)
+field('basic','height','Box height (mm)',914.4,50,10000)
+field('basic','wind','Core wind (m/s)',5,.1,40)
+field('volume','flow','Volume / time',7995,.000001,1e7)
+field('edges','run','Upstream wall (mm)',1000,1,50000)
+field('edges','block','Disk area cap (%)',10,1,100)
+field('measured','band','Worst edge (mm)',50,0,5000)
+field('size','diam','Max diameter (mm)',550,50,2000)
+field('size','gap','Side margin (mm)',10,0,1000)
+field('size','hubR','Hub radius (mm)',25,1,999)
+field('size','tsr','Design speed ratio',4,2,10)
+field('size','lift','Design Cl',.8,.2,2)
+field('size','attack','Attack (°)',5,-5,15)
+field('size','offset','Pitch offset (°)',0,-15,15)
+field('manual','root','Root chord (mm)',60,1,400)
+field('manual','tip','Tip chord (mm)',20,1,400)
+field('motor','cp','Peak power coeff.',.25,.01,.5925)
+field('motor','kv','Kv (RPM/V)',500,1,50000)
+field('motor','res','Winding (Ω)',2,.01,10000)
+field('motor','load','Load (Ω)',10,.01,10000)
+field('motor','eta','Efficiency / stage',.92,.1,1)
+field('motor','limit','Max gen RPM',5000,1,100000)
+field('motor','amps','Max current (A)',1,.001,1000)
+const num=id=>$(id).valueAsNumber
+// Enumerate unordered combinations of 20–80 tooth drivers and 20 tooth pinions.
+function match(P,N){
+ const kv=num('kv'),rt=num('res')+num('load'),eff=num('eta'),max=num('limit'),amps=num('amps')
+ const best=[null,null,null,null]
+ function test(g,teeth){
+ const j=teeth.length,e=eff**j,D=(N*g/kv)**2/rt/e
+ // Balance aerodynamic and reflected electrical torque at positive speed.
+ const x=2*P/(P+D),rpm=N*g*x,I=rpm/kv/rt
+ if(rpm<=max&&I<=amps&&rpm>(best[j]?.rpm||0))
+ best[j]={rpm,g,x,I,teeth,shaft:P*x*(2-x),watts:I**2*num('load')}
+ }
+ test(1,[])
+ for(let a=21;a<=80;a++){
+ test(a/20,[a])
+ for(let b=a;b<=80;b++){
+ test(a*b/400,[a,b])
+ for(let c=b;c<=80;c++)test(a*b*c/8000,[a,b,c])
+ }}
+ return best
+}
 let extent,rows=[],yaw=24,blades,hub,R,valid=false
 // Four-digit NACA section, closed trailing edge. Ring runs counterclockwise.
 function profile(i){
@@ -57,30 +110,84 @@ function profile(i){
 }
 const foil=Array.from({length:120},(_,i)=>profile(i))
 function calculate(){
- const [radius,h,B,V,L,w,height,root,tip,alpha,offset]=Array.from($('controls').elements,e=>e.valueAsNumber)
- valid=$('controls').checkValidity()&&h<radius
- $('csv').disabled=$('stl').disabled=!valid
- if(!valid){
- $('notice').textContent='Check highlighted values and make the hub smaller than the rotor. Outputs paused.'
- $('stats').textContent=$('details').textContent=$('grid').textContent=$('where').textContent=''
+ const closed=$('setup').value==='closed',unit=$('units').value,auto=$('shape').value==='Auto'
+ $('volume').hidden=$('flow').disabled=unit==='unknown'
+ $('manual').hidden=$('root').disabled=$('tip').disabled=auto
+ const w=num('width'),height=num('height'),V=num('wind'),A=w*height/1e6
+ const m=Math.min(w,height),x=num('run')/1000,ReX=1.225*V*x/1.8e-5
+ // Boundary thickness screens in mm. Neither correlation measures turbulence.
+ const plate=1000*x*Math.max(5/sqrt(ReX),.37/ReX**.2)
+ const known=unit!=='unknown',manual=$('mapped').checked
+ $('band').disabled=!manual
+ $('run').disabled=!closed||manual
+ $('block').disabled=!closed
+ const baseline=manual?num('band'):closed?Math.max(.05*m,plate):.10*m
+ const Q=known?num('flow')*(unit==='cfm'?.0004719474432:1):
+ V*(closed?(w-baseline)*(height-baseline)/1e6:A)
+ // Linear velocity ramp at each wall. Integrating separable profiles gives Q/V.
+ const effective=Q/V*1e6
+ const inferred=closed&&known?Math.max(0,(w+height-sqrt((w-height)**2+4*effective))/2):0
+ const band=manual?baseline:Math.max(baseline,inferred)
+ const h=num('hubR'),L=num('tsr'),B=3,alpha=num('attack'),offset=num('offset'),cl=num('lift')
+ const jet=sqrt(effective/PI)
+ const limits=[['Diameter limit',num('diam')/2],['Box core',m/2-band-num('gap')]]
+ if(closed)limits.push(['Blockage screen',sqrt(num('block')/100*w*height/PI)])
+ else if(known)limits.push(['Jet core',jet-(manual?band:.2*jet)-num('gap')])
+ const [binding,bound]=limits.sort((a,b)=>a[1]-b[1])[0]
+ valid=$('controls').checkValidity()&&bound>h+1&&(!closed||effective<=w*height*1.000001)
+ function pause(msg){
+ valid=false
+ $('csv').disabled=$('stl').disabled=true
+ $('notice').textContent=msg
+ for(const id of ['stats','foot','details','grid','where','drive'])$(id).textContent=''
  for(const id of ['cut','view'])$(id).width=$(id).width
- return
  }
- R=radius;hub=h;blades=B
- const omega=1000*V*L/R,area=PI*(R/1000)**2,block=area*1e6/(w*height)
- rows=Array.from({length:41},(_,i)=>{
- const r=h+(R-h)*i/40,c=root+(tip-root)*i/40,U=omega*r/1000,W=hypot(U,2*V/3)
- const phi=atan2(2*V/3,U),beta=phi+(offset-alpha)*deg
+ if(!valid)return pause(closed&&effective>w*height*1.000001?'Flow exceeds core speed × area. Verify units, core speed and flow at the same plane.':'Check input ranges. No usable span within the hub, edge and blockage limits.')
+ hub=h;blades=B
+ function section(r,radius){
+ const U=L*V*r/radius,W=hypot(U,2*V/3),phi=atan2(2*V/3,U)
+ const c=auto?Math.min(.22*radius,1.5*r,8*PI*r*(2/9)*(V/W)**2/(B*cl*cos(phi))):
+ num('root')+(num('tip')-num('root'))*(r-h)/(radius-h)
+ const beta=phi+(offset-alpha)*deg
  const ring=foil.map(([x,y])=>[c*(x*cos(beta)-y*sin(beta)),c*(x*sin(beta)+y*cos(beta)),r])
- return {r,c,phi,beta,W,re:Math.round(1.225*W*c/0.018),ring}
- })
- const warnings=[`Disk occupies ${(100*block).toFixed(1)}% of tunnel area. Check wall effects with the operator.`]
- const edge=extent=Math.max(...rows.flatMap(s=>s.ring.map(([x,y,z])=>hypot(x,z))))
- warnings.push(`Outer corner radius ≈ ${edge.toFixed(2)} mm. Check actual diameter limits.`)
- if(2*edge>=Math.min(w,height))warnings.unshift('Stop — rotor does not clear the walls.')
- if(rows.some(s=>s.ring.some(([x,y,z])=>Math.abs(x)>=z*Math.tan(PI/B))))warnings.unshift('Check blade overlap near the hub in CAD.')
+ return {r,c,phi,beta,W,re:Math.round(1.225*W*c/.018),ring}
+ }
+ const sweep=s=>Math.max(...s.ring.map(([x,y,z])=>hypot(x,z)))
+ // Fit the outer corner, then verify every vertex of the finished loft.
+ let lo=h+.001,hi=bound
+ for(let i=0;i<36;i++){
+ const mid=(lo+hi)/2
+ if(sweep(section(mid,mid))<=bound)lo=mid
+ else hi=mid
+ }
+ R=lo
+ rows=Array.from({length:41},(_,i)=>section(h+(R-h)*i/40,R))
+ extent=Math.max(...rows.map(sweep))
+ if(extent>bound+1e-7||R<=h+1||rows.some(s=>s.ring.some(([x,y,z])=>Math.abs(x)>=z*Math.tan(PI/B))))
+ return pause('Blade exceeds its envelope or sector. Reduce chord, enlarge the box or change the hub.')
+ $('csv').disabled=$('stl').disabled=false
+ const area=PI*(R/1000)**2,power=.5*1.225*area*V**3,N=30000*L*V/(PI*R)
+ const fmt=v=>Number(v.toPrecision(4))
+ const warnings=[(unit==='unknown'?'Estimated':'Entered')+' flow '+fmt(Q)+' m³/s · '+Math.round(Q/.0004719474432)+' CFM.',
+ 'Using '+fmt(V)+' m/s. '+(closed?'Core speed used. Disk blockage '+(100*area/A).toFixed(1)+'%. Check wall bias.':'Centered flow. Equivalent area '+fmt(Q/V)+' m².'),
+ 'Swept diameter '+(2*extent).toFixed(2)+' mm. Check flex and mounts.']
+ if(manual&&closed&&known&&effective<(w-2*band)*(height-2*band))return pause('Entered flow cannot supply the mapped core at this speed. Check dimensions and measurements.')
+ const scale=270/Math.max(w,height),X=w*scale,Y=height*scale
+ const rect=(a,b,color)=>`<rect x="${-a/2}" y="${-b/2}" width="${a}" height="${b}" fill="${color}"/>`
+ const circle=(r,color)=>`<circle r="${r*scale}" fill="none" stroke="${color}" stroke-width="2"/>`
+ $('foot').innerHTML=`<h2>Usable footprint</h2><svg viewBox="-140 -140 280 280" width="100%" role="img" aria-label="Box, excluded edge and swept disk">${rect(X,Y,'#f3c999')}${rect(X-2*band*scale,Y-2*band*scale,'#b6e4d8')}${!closed&&known?circle(jet-(manual?band:.2*jet),'#327e92'):''}${circle(extent,'#103e41')}</svg><small>Amber edge · green core · dark rotor${!closed&&known?' · blue jet core':''}<br>${manual?'Mapped':'Estimated'} exclusion ${band.toFixed(1)} mm per side, plus ${num('gap')} mm margin. ${binding} limits the sweep.</small>`
+ if(!manual)warnings.push('Edge estimate only. Map velocity and turbulence before building.')
+ if(!closed&&unit!=='unknown'&&Q/V>A)warnings.push('Jet area exceeds box area. Confirm that the box describes mounting space only.')
  $('notice').textContent=warnings.join(' ')
- $('stats').innerHTML=[['Target RPM',Math.round(omega*30/PI)],['Tip speed',+(L*V).toFixed(2)+' m/s'],['Wind power',(.5*1.225*area*V**3).toPrecision(3)+' W'],['Span',+(R-h).toFixed(2)+' mm']].map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')
+ const best=match(num('cp')*power,N),winner=best.filter(Boolean).sort((a,b)=>b.rpm-a.rpm)[0]
+ const cards=list=>list.map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')
+ $('stats').innerHTML=cards([['Blade span',+(R-h).toFixed(2)+' mm'],['Airfoil candidate','NACA 4408'],['Design RPM',Math.round(N)],['Wind power',fmt(power)+' W']])
+ $('drive').innerHTML='<h2>Fastest loaded generator · model estimate</h2>'+(winner?
+ '<div class="metrics">'+cards([['Generator RPM',fmt(winner.rpm)],['Speed increase',fmt(winner.g)+'×'],['Stages',winner.teeth.length],['Load power',fmt(winner.watts)+' W']])+'</div><p>Rotor '+fmt(N*winner.x)+' RPM · shaft '+fmt(winner.shaft)+' W · current '+fmt(winner.I)+' A · loaded tip speed ratio '+fmt(L*winner.x)+'.</p>':
+ '<p>No tested combination meets the example electrical limits.</p>')+
+ '<div style="overflow:auto"><table><tr><th>Stages</th><th>Driver → driven teeth</th><th>RPM</th><th>Load W</th></tr>'+
+ best.map((v,i)=>'<tr class="'+(v&&v===winner?'active':'')+'"><td>'+i+'</td>'+(v?'<td>'+(v.teeth.map(t=>t+' → 20').join(' / ')||'Direct')+'</td><td>'+fmt(v.rpm)+'</td><td>'+fmt(v.watts)+'</td>':'<td colspan="3">Outside limits</td>')+'</tr>').join('')+
+ '</table></div><p><small>Screening estimate only. A larger driving gear speeds up the generator and increases reflected load. Assumed peak Cₚ '+num('cp')+' at design speed with a parabolic curve. Shape edits do not predict a new curve. Replace example generator data before selecting gears. Check startup, gear strength, overspeed on load loss and rotor limits independently.</small></p>'
  render()
 }
 function surface(id){
@@ -128,7 +235,7 @@ function render(){
  ctx.rotate(s.phi);const l=Math.min(k*.53,65/Math.max(.2,sin(s.phi)))
  polygon(ctx,[[-l,0],[l,0]],null,'#b34714');polygon(ctx,[[l,0],[l-10,-4],[l-10,4]],'#b34714')
  $('details').innerHTML=`<small>Dashed chord · <span style="color:#b34714">Orange relative wind</span> · Downstream is down<br>Pitch ${(s.beta/deg).toFixed(1)}° + attack ${((s.phi-s.beta)/deg).toFixed(1)}° = inflow ${(s.phi/deg).toFixed(1)}° (rounded). Nominal thickness ${(.08*s.c).toFixed(2)} mm.</small>`
- $('grid').innerHTML='<tr>'+['Radius mm','Chord mm','Pitch °','Inflow °','Flow m/s','Re'].map(v=>'<th>'+v+'</th>').join('')+'</tr>'+rows.map((row,i)=>i%5&&i!==n?'':`<tr class="${i===n?'active':''}"><td>${values(row).join('</td><td>')}</td></tr>`).join('')
+ $('grid').innerHTML='<tr>'+['Radius mm','Chord mm','Pitch °','Inflow °','Flow m/s','Re'].map(v=>'<th>'+v+'</th>').join('')+'</tr>'+rows.map((row,i)=>`<tr class="${i===n?'active':''}"><td>${values(row).join('</td><td>')}</td></tr>`).join('')
 }
 function save(name,data){
  const link=document.createElement('a')
@@ -162,10 +269,18 @@ function mesh(){
  out.push('endsolid blade');return out.join('\n')
 }
 $('stl').onclick=()=>save('blade-mm.stl',mesh())
-$('controls').oninput=calculate
+let lastUnit='cfm'
+$('controls').oninput=e=>{
+ const unit=$('units').value
+ if(e.target.id==='units'&&unit!=='unknown'&&unit!==lastUnit){
+ if($('flow').value)$('flow').value=+(num('flow')*(unit==='si'?.0004719474432:1/.0004719474432)).toPrecision(12)
+ lastUnit=unit
+ }
+ calculate()
+}
 $('controls').onsubmit=e=>e.preventDefault()
 $('probe').oninput=render
-$('reset').onclick=()=>{$('controls').reset();$('probe').value=27;yaw=24;calculate()}
+$('reset').onclick=()=>{$('controls').reset();lastUnit='cfm';$('probe').value=27;yaw=24;calculate()}
 $('front').onclick=()=>{yaw=0;render()}
 $('tilt').onclick=()=>{yaw=45;render()}
 $('view').onpointerdown=e=>$('view').setPointerCapture(e.pointerId)
