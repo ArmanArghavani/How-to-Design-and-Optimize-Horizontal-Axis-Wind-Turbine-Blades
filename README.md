@@ -16,16 +16,16 @@ Check the scoring sheet. If the judges measure electrical power, the slower roto
 
 Measure the box **width and height across the wind**. Use the empty test plane where the rotor will sit. Enter the steady core speed, then choose closed tunnel or open air. If you know volume flow Q, enter CFM (cubic feet per minute) or m³/s. Otherwise leave **Estimate** selected. A fan rating at zero back pressure is usually a poor substitute for measured tunnel flow.
 
-**With the defaults**, a 914.4 mm square closed tunnel at 5 m/s gives a 326.28 mm maximum sweep, 137.21 mm exposed blade length and 1,177 design RPM. Why smaller than the 550 mm allowed diameter? The default disk area cap is 10% of the test section. That is a configurable screening choice, not a universal threshold. The calculator treats the rotor size as a hard upper limit. If the diameter is mandatory and the footprint is smaller, discuss the conflict with the organizer before building.
+**With the defaults**, a 914.4 mm square closed tunnel at 5 m/s gives a 326.28 mm maximum sweep, 137.21 mm total blade length (117.21 mm of airfoil) and 1,177 design RPM. Why smaller than the 550 mm allowed diameter? The default disk area cap is 10% of the test section. That is a configurable screening choice, not a universal threshold. The calculator treats the rotor size as a hard upper limit. If the diameter is mandatory and the footprint is smaller, discuss the conflict with the organizer before building.
 
 | Engineering example per stage count | Loaded generator RPM | Estimated load power |
 |---|---:|---:|
-| Direct | 1,728 | 0.829 W |
-| One stage, 43 teeth driving 20 | 2,069 | 1.189 W |
-| Two stages | 1,985 | 1.095 W |
-| Three stages | 1,904 | 1.007 W |
+| Direct | 1,695 | 0.799 W |
+| One stage, 42 teeth driving 20 | 2,011 | 1.124 W |
+| Two stages | 1,929 | 1.034 W |
+| Three stages | 1,850 | 0.951 W |
 
-The **Predicted electrical power** panel shows estimated steady-state watts delivered to the external resistor after the rotor settles. Startup and gusts are excluded. For instantaneous power measure voltage and current together and multiply them. At a constant 1.189 W for 60 seconds, the load receives about 71.3 joules. Expand **How power is calculated** to see the voltages, current and losses for your settings.
+The **Predicted electrical power** panel shows estimated steady-state watts delivered to the external resistor after the rotor settles. Startup and gusts are excluded. For instantaneous power measure voltage and current together and multiply them. At a constant 1.124 W for 60 seconds, the load receives about 67.4 joules. Expand **How power is calculated** to see the voltages, current and losses for your settings.
 
 A speed increaser trades torque for speed. More gearing also makes the electrical load harder for the rotor to turn. **Replace the example motor and load** before buying gears. The winning ratio depends on both. These are model calculations, not test results.
 
@@ -124,7 +124,7 @@ Run [validate.py](validate.py) with Python 3, Playwright and Chromium to reprodu
 
 ### Follow the original 550 mm example
 
-The rest of this guide uses the original **manual taper** for easy hand calculations. To reproduce it approximately, set the disk cap to 30%, maximum diameter to 550.82 mm, and Chord to Manual with 60 and 20 mm endpoints. Keep the initial box and wind. These settings illustrate the original geometry, including the tip corners. Use the actual limits for your build.
+The rest of this guide uses the original **manual taper** for easy hand calculations. To reproduce it approximately, disable Include pin socket for this bare airfoil example, set the disk cap to 30%, maximum diameter to 550.82 mm, and Chord to Manual with 60 and 20 mm endpoints. Keep the initial box and wind. These settings illustrate the original geometry, including the tip corners. Use the actual limits for your build.
 
 ## 1. Start with the test rig
 
@@ -177,7 +177,7 @@ If a direct-drive generator works well near 600 RPM under load, try λ ≈ 3.46 
 
 Blade Lab starts at 41 stations and doubles the interval count, using at least 81 stations. It compares the chord and all 120 section outline points at each new midpoint with linear interpolation between its neighbors. Refinement stops when the largest change is at most 0.005 mm, or at 641 stations with a warning if the target is missed. This is a sampling check, not a manufacturing tolerance or a bound on every point of the STEP surface.
 
-For the automatic default, the largest midpoint chord changes at 41, 81, 161 and 321 stations are 0.152, 0.049, 0.014 and 0.0036 mm. The STEP loft uses a natural cubic spline along the span so slope and curvature stay continuous through station boundaries.
+For the automatic default, the largest midpoint chord changes at 41 and 81 stations are 0.00753 and 0.00189 mm. The STEP loft uses a natural cubic spline along the span so slope and curvature stay continuous through station boundaries.
 
 Blade Lab samples the span at equal intervals. It scales a **NACA 4408** section at each one. The first 4 means the centerline bows by 4% of chord, the second 4 puts that maximum at 40% back from the nose, and 08 gives about 8% maximum thickness. At the 20 mm tip that's only **1.6 mm** at the thickest point.
 
@@ -210,7 +210,7 @@ Wind power crossing the nominal disk is ½ × density × πR² × wind speed³ =
 
 1. **Download Blade STEP for CAD.** It contains one solid in millimetres with two cubic spline surfaces through all computed stations and an optional pin socket at the root. Check the total part length against the calculator and measure the final sweep in CAD. Curves between samples can extend slightly beyond the mesh. The sharp trailing edge and root need fabrication work. The CSV lists stations and the optional STL is a triangulated version. Import STL as mm. The original repository STL uses a different scale and geometry.
 2. **Orient the blade.** In the export, +Z runs from shaft toward tip, +Y points downstream and the blade travels toward −X at this position. The quarter-chord line is the stacking axis. The rounded nose leads. At positive pitch the nose sits upstream of the tail. Rotate copies around Y by 360° divided by blade count. Mirroring just one blade reverses its handedness.
-3. **Fit the blade to the central hub.** The default STEP and STL include a Ø12 mm root boss with a nominal Ø6 mm blind bore, 6 mm deep along +Z. Insert the pin from the shaft side. The 8 mm barrel leaves 2 mm behind the socket before a 6 mm transition into the airfoil. The boss extends inward by 14 mm, so the default 25 mm airfoil start puts the mounting face at an 11 mm radius. The central hub, shaft and pin are separate parts you must size to fit. Check pin clearance at the shaft, pitch alignment and the transition for stress concentrations. The solver and station CSV cover the aerodynamic span only. Uncheck **Include pin socket** for the bare loft.
+3. **Fit the blade to the central hub.** The default STEP and STL include a Ø12 mm root boss with a nominal Ø6 mm blind bore, 6 mm deep along +Z. Insert the pin from the shaft side. The 8 mm barrel leaves 2 mm behind the socket before a 12 mm cubic blend tangent to both the barrel and airfoil. The boss starts at the outer radius of the central hub. For a 25 mm hub radius the mounting face is at 25 mm, the blind bore ends at 31 mm, the barrel ends at 33 mm and the airfoil starts at 45 mm. The mount takes up 20 mm of the available blade span without reducing hub size or increasing tip radius. The central hub, shaft and pin are separate parts you must size to fit. Check pin clearance at the shaft, pitch alignment and the transition for stress concentrations. The solver and station CSV cover the aerodynamic span only. Uncheck **Include pin socket** for the bare loft.
    - **Calibrate before pressing.** Print a sample in the same orientation and measure the actual pin and bore. The bore offset changes diameter, so −0.05 mm produces a 5.95 mm CAD bore. Zero offset gives nominal dimensions with no designed interference. No single offset guarantees a press fit on every printer.
    - **Retain the blade mechanically.** A round friction fit can slip in pitch or pull free. Provide independent retention against rotation and radial pullout, verify the assembly with the supervisor and test behind containment.
 4. **Print a short tip sample first.** The mathematical profile closes to a sharp edge. Inspect the slicer's layer preview. If the tail vanishes, truncate or thicken it consistently and recheck the chord. Check the nose for flat spots. Print a root fit sample before committing to a set.
