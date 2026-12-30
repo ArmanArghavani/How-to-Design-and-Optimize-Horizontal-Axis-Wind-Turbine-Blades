@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blade Lab • Small wind turbines</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f4ef;color:#153c3d;font:16px/1.5 system-ui;margin:0 auto;max-width:1150px;padding:3vw}
+header,.row,nav{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+h1,h2,p{margin:0 0 10px}h1{font-size:clamp(30px,5vw,50px);letter-spacing:-2px}h2{font-size:19px}
+small,nav,label{font-size:14px}strong{font: bold 12px monospace;letter-spacing:2px;color:#157469}
+main{display:grid;grid-template-columns:300px 1fr;gap:18px;margin:16px 0}
+article,aside,section{background:white;border-radius:16px;padding:20px;min-width:0;border:1px solid #dbe3dd}
+label{display:flex;align-items:center;justify-content:space-between;margin:9px 0}
+input,button{font:inherit;color:inherit;background:#eff4f0;border:1px solid #ccdcd3;border-radius:7px;padding:7px}
+input[type=number]{width:86px;font-variant-numeric:tabular-nums}input:invalid{border-color:#be4510}
+button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#c6ebe0}
+.primary{background:#124c49;color:white}.primary:hover{background:#197568}
+canvas{width:100%;display:block}#view{background:radial-gradient(#214d53,#0d2c36);border-radius:12px;touch-action:none;cursor:grab;height:365px}
+#cut{height:155px}#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0;font-size:13px}
+b{display:block;font-size:22px}#notice{padding:12px;background:#fff2da;color:#794013;border-radius:8px;font-size:14px;margin-top:12px}
+input[type=range]{flex:1;accent-color:#158574;min-width:50px}table{width:100%;text-align:right;font:14px monospace;border-collapse:collapse;white-space:nowrap}td,th{padding:10px;border-bottom:1px solid #dbe3dd}tr.active{background:#d1f5e9}hr{border:0;border-top:1px solid #ddd;margin:18px 0}
+@media(max-width:800px){main{grid-template-columns:1fr}#stats{grid-template-columns:1fr 1fr}article,aside,section{padding:13px}#view{height:300px}}
+</style>
+<header><div><strong>WIND TUNNEL / NACA 4408</strong><h1>Blade Lab</h1></div><nav><button id="reset">Reset example</button><button id="csv">Station CSV</button><button id="stl" class="primary">Blade STL ↓</button></nav></header>
+<p>Design one blade, inspect the rotor, then test a matched set. Start with your competition limits.</p>
+<main><aside><form id="controls"><h2>01 &nbsp; Rotor & wind</h2></form>
+<small>Air density 1.225 kg/m³ · viscosity 1.8 × 10⁻⁵ Pa·s. Idealized axial slowdown of one third. No wake rotation.</small>
+<div id="notice" role="status"></div></aside>
+<article><div class="row"><h2>02 &nbsp; Rotor preview</h2><nav><button id="front">Front</button><button id="tilt">Oblique</button></nav></div>
+<canvas id="view" aria-label="Rotor with selected blade station in orange"></canvas>
+<small>Approximate surface view. Drag sideways to turn the rotor. Dashed circle marks the nominal radius. Hub shown for scale.</small>
+<div id="stats"></div>
+<hr><div class="row"><h2>03 &nbsp; Inspect a section</h2><span id="where"></span></div>
+<label>Root <input id="probe" type="range" min="0" max="40" value="27" aria-label="Station along blade"> Tip</label>
+<canvas id="cut" aria-label="Airfoil with chord line and relative flow direction"></canvas>
+<div id="details"></div></article></main>
+<section><h2>04 &nbsp; CAD stations</h2>
+<p>Distances from shaft center. Positive pitch places the rounded nose upstream. Use the CSV for all 41 sections.</p>
+<div style="overflow:auto"><table id="grid"></table></div>
+<p><small>STL exports one aerodynamic loft in mm with a sharp trailing edge. Add a reinforced mount, check clearances and adapt thin features in CAD. Have a supervisor review the design and use a guarded test rig. Target RPM is neither a speed limit nor a prediction.</small></p></section>
+<script>
+'use strict'
+const $=id=>document.getElementById(id), {sin,cos,atan,atan2,hypot,PI,sqrt}=Math, deg=PI/180
+const fields=[
+ ['Rotor radius (mm)',275,20,1000],['Hub radius (mm)',25,1,999],['Blades',3,2,8],
+ ['Wind (m/s)',5,0.1,30],['Tip speed ratio',4,0.5,12],['Tunnel width (mm)',914.4,1,5000],['Tunnel height (mm)',914.4,1,5000],
+ ['Root chord (mm)',60,1,400],['Tip chord (mm)',20,1,400],['Target attack (°)',5,-10,20],['Pitch offset (°)',0,-20,20]]
+fields.forEach(([name,value,min,max],i)=>{
+ if(i===7)$('controls').insertAdjacentHTML('beforeend','<hr><h2>Blade shape</h2><small>Chord is nose-to-tail width. Offset turns the entire blade after design.</small>')
+ $('controls').insertAdjacentHTML('beforeend',`<label>${name}<input required type="number" min="${min}" max="${max}" step="${i===2?1:'any'}" value="${value}"></label>`)
+})
+let extent,rows=[],yaw=24,blades,hub,R,valid=false
+// Four-digit NACA section, closed trailing edge. Ring runs counterclockwise.
+function profile(i){
+ const u=(1+cos(i*PI/60))/2, d=u<.4?.16:.36
+ const y=.04*(.8*u-u*u+(u<.4?0:.2))/d, a=atan(.08*(.4-u)/d)
+ const t=i===0?0:(i<60?1:-1)*.4*(.2969*sqrt(u)-.126*u-.3516*u*u+.2843*u**3-.1036*u**4)
+ return [u-.25-t*sin(a),y+t*cos(a)]
+}
+const foil=Array.from({length:120},(_,i)=>profile(i))
+function calculate(){
+ const [radius,h,B,V,L,w,height,root,tip,alpha,offset]=Array.from($('controls').elements,e=>e.valueAsNumber)
+ valid=$('controls').checkValidity()&&h<radius
+ $('csv').disabled=$('stl').disabled=!valid
+ if(!valid){
+ $('notice').textContent='Check highlighted values and make the hub smaller than the rotor. Outputs paused.'
+ $('stats').textContent=$('details').textContent=$('grid').textContent=$('where').textContent=''
+ for(const id of ['cut','view'])$(id).width=$(id).width
+ return
+ }
+ R=radius;hub=h;blades=B
+ const omega=1000*V*L/R,area=PI*(R/1000)**2,block=area*1e6/(w*height)
+ rows=Array.from({length:41},(_,i)=>{
+ const r=h+(R-h)*i/40,c=root+(tip-root)*i/40,U=omega*r/1000,W=hypot(U,2*V/3)
+ const phi=atan2(2*V/3,U),beta=phi+(offset-alpha)*deg
+ const ring=foil.map(([x,y])=>[c*(x*cos(beta)-y*sin(beta)),c*(x*sin(beta)+y*cos(beta)),r])
+ return {r,c,phi,beta,W,re:Math.round(1.225*W*c/0.018),ring}
+ })
+ const warnings=[`Disk occupies ${(100*block).toFixed(1)}% of tunnel area. Check wall effects with the operator.`]
+ const edge=extent=Math.max(...rows.flatMap(s=>s.ring.map(([x,y,z])=>hypot(x,z))))
+ warnings.push(`Outer corner radius ≈ ${edge.toFixed(2)} mm. Check actual diameter limits.`)
+ if(2*edge>=Math.min(w,height))warnings.unshift('Stop — rotor does not clear the walls.')
+ if(rows.some(s=>s.ring.some(([x,y,z])=>Math.abs(x)>=z*Math.tan(PI/B))))warnings.unshift('Check blade overlap near the hub in CAD.')
+ $('notice').textContent=warnings.join(' ')
+ $('stats').innerHTML=[['Target RPM',Math.round(omega*30/PI)],['Tip speed',+(L*V).toFixed(2)+' m/s'],['Wind power',(.5*1.225*area*V**3).toPrecision(3)+' W'],['Span',+(R-h).toFixed(2)+' mm']].map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')
+ render()
+}
+function surface(id){
+ const el=$(id),w=el.clientWidth,h=el.clientHeight
+ el.width=w*2;el.height=h*2
+ const ctx=el.getContext('2d');ctx.scale(2,2)
+ return [ctx,w,h]
+}
+function polygon(ctx,pts,fill,stroke){
+ ctx.beginPath();pts.forEach(p=>ctx.lineTo(...p));ctx.closePath()
+ if(fill){ctx.fillStyle=fill;ctx.fill()}
+ if(stroke){ctx.strokeStyle=stroke;ctx.stroke()}
+}
+function rotor(){
+ const [ctx,w,h]=surface('view'),k=.43*Math.min(w,h)/Math.max(extent,rows[0].c*.8,rows[40].c*.8),a=yaw*deg
+ ctx.translate(w/2,h/2)
+ ctx.strokeStyle='#679098';ctx.setLineDash([4,5]);ctx.beginPath();ctx.ellipse(0,0,k*R*cos(a),k*R,0,0,2*PI);ctx.stroke();ctx.setLineDash([])
+ for(let j=0;j<blades;j++){
+ const b=j*2*PI/blades
+ const project=([x,y,z])=>[k*((x*cos(b)+z*sin(b))*cos(a)+y*sin(a)),k*(x*sin(b)-z*cos(b))]
+ const strips=rows.map(s=>s.ring.map(project))
+ for(let i=0;i<40;i++){
+ const s=strips[i],t=strips[i+1],g=ctx.createLinearGradient(...s[60],...s[0])
+ g.addColorStop(0,'#68c3bd');g.addColorStop(.3,'#edffef');g.addColorStop(1,'#69afa9')
+ for(const side of [ring=>ring.slice(0,61),ring=>[...ring.slice(60),ring[0]]])polygon(ctx,[...side(s),...side(t).reverse()],g,g)
+ }
+ polygon(ctx,strips[40],'#6cacaa')
+ if(!j){ctx.lineWidth=3;polygon(ctx,strips[+$('probe').value],'#ffb55b','#ffb55b');ctx.lineWidth=1}
+ }
+ for(const [r,color] of [[1,'#81a6aa'],[.82,'#315864'],[.34,'#f9b35e']]){
+ ctx.beginPath();ctx.ellipse(0,0,k*hub*r*cos(a),k*hub*r,0,0,2*PI);ctx.fillStyle=color;ctx.fill()
+ }
+}
+const values=s=>[s.r.toFixed(3),s.c.toFixed(3),(s.beta/deg).toFixed(3),(s.phi/deg).toFixed(3),s.W.toFixed(3),s.re]
+function render(){
+ if(!valid)return
+ rotor()
+ const n=+$('probe').value,s=rows[n],[ctx,w,h]=surface('cut')
+ $('where').textContent=`${(100*s.r/R).toFixed(1)}% radius · ${+s.r.toFixed(2)} mm`
+ const k=Math.min(w*.76,110/Math.max(.25,Math.abs(sin(s.beta))+.12))
+ ctx.translate(w/2,h/2)
+ const point=([x,y])=>[k*(x/s.c-.25*cos(s.beta)),k*(y/s.c-.25*sin(s.beta))]
+ polygon(ctx,s.ring.map(point),'#87d4c4','#145752')
+ ctx.setLineDash([4,3]);polygon(ctx,[point(s.ring[60]),point(s.ring[0])],null,'#163d43');ctx.setLineDash([])
+ ctx.rotate(s.phi);const l=Math.min(k*.53,65/Math.max(.2,sin(s.phi)))
+ polygon(ctx,[[-l,0],[l,0]],null,'#b34714');polygon(ctx,[[l,0],[l-10,-4],[l-10,4]],'#b34714')
+ $('details').innerHTML=`<small>Dashed chord · <span style="color:#b34714">Orange relative wind</span> · Downstream is down<br>Pitch ${(s.beta/deg).toFixed(1)}° + attack ${((s.phi-s.beta)/deg).toFixed(1)}° = inflow ${(s.phi/deg).toFixed(1)}° (rounded). Nominal thickness ${(.08*s.c).toFixed(2)} mm.</small>`
+ $('grid').innerHTML='<tr>'+['Radius mm','Chord mm','Pitch °','Inflow °','Flow m/s','Re'].map(v=>'<th>'+v+'</th>').join('')+'</tr>'+rows.map((row,i)=>i%5&&i!==n?'':`<tr class="${i===n?'active':''}"><td>${values(row).join('</td><td>')}</td></tr>`).join('')
+}
+function save(name,data){
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([data]));link.download=name;link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+}
+$('csv').onclick=()=>save('stations.csv',['radius_mm,chord_mm,pitch_deg,inflow_deg,relative_m_s,Re',...rows.map(s=>values(s).join(','))].join('\n'))
+function mesh(){
+ const out=['solid blade']
+ function face(a,b,c){
+ const [u,v,w]=b.map((x,i)=>x-a[i]),[x,y,z]=c.map((x,i)=>x-a[i])
+ const normal=[v*z-w*y,w*x-u*z,u*y-v*x],length=hypot(...normal)
+ out.push('facet normal '+normal.map(x=>x/length).join(' '),'outer loop',...[a,b,c].map(p=>'vertex '+p.join(' ')),'endloop','endfacet')
+ }
+ for(let i=0;i<40;i++){
+ const a=rows[i].ring,b=rows[i+1].ring
+ for(let j=0;j<120;j++){
+ const k=(j+1)%120
+ face(a[j],a[k],b[k]);face(a[j],b[k],b[j])
+ }
+ }
+ // Bridge corresponding upper and lower samples to close each end.
+ for(const end of [0,40]){
+ const ring=rows[end].ring
+ function cap(i,j,k){const p=[ring[i],ring[j],ring[k]];face(...(end?p:p.reverse()))}
+ for(let i=0;i<60;i++){
+ if(i)cap(i,i+1,120-i)
+ if(i<59)cap(i+1,119-i,(120-i)%120)
+ }
+ }
+ out.push('endsolid blade');return out.join('\n')
+}
+$('stl').onclick=()=>save('blade-mm.stl',mesh())
+$('controls').oninput=calculate
+$('controls').onsubmit=e=>e.preventDefault()
+$('probe').oninput=render
+$('reset').onclick=()=>{$('controls').reset();$('probe').value=27;yaw=24;calculate()}
+$('front').onclick=()=>{yaw=0;render()}
+$('tilt').onclick=()=>{yaw=45;render()}
+$('view').onpointerdown=e=>$('view').setPointerCapture(e.pointerId)
+$('view').onpointermove=e=>{if($('view').hasPointerCapture(e.pointerId)){yaw=Math.max(-80,Math.min(80,yaw+e.movementX*.5));render()}}
+window.onresize=render
+calculate()
+</script></html>
