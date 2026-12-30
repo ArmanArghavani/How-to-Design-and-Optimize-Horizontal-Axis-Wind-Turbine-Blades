@@ -47,7 +47,7 @@ select{padding:8px;background:#eff4f0;border:1px solid #ccdcd3;border-radius:7px
 <canvas id="cut" aria-label="Airfoil with chord line and relative flow direction"></canvas>
 <div id="details"></div></article></main>
 <section><h2>04 &nbsp; CAD stations</h2>
-<p>Distances from shaft center. Positive pitch places the rounded nose upstream. Use the CSV for all 41 sections.</p>
+<p>Distances from shaft center. Positive pitch places the rounded nose upstream. <span id="refinement"></span></p>
 <div style="overflow:auto;max-height:420px"><table id="grid"></table></div>
 <p><small>STEP exports a spline solid and STL exports a triangle mesh. Both represent one aerodynamic loft in mm with a sharp trailing edge. Add a reinforced mount, check clearances and adapt thin features in CAD. Have a supervisor review the design and use a guarded test rig. Target RPM is neither a speed limit nor a prediction.</small></p></section>
 <script>
@@ -109,6 +109,10 @@ function profile(i){
  return [u-.25-t*sin(a),y+t*cos(a)]
 }
 const foil=Array.from({length:120},(_,i)=>profile(i))
+// Smooth lower envelope. Order 12 rounds the two packaging transitions.
+function smoothCap(...lengths){
+ return lengths.reduce((sum,v)=>sum+v**-12,0)**(-1/12)
+}
 function calculate(){
  const closed=$('setup').value==='closed',unit=$('units').value,auto=$('shape').value==='Auto'
  $('volume').hidden=$('flow').disabled=unit==='unknown'
@@ -139,14 +143,14 @@ function calculate(){
  valid=false
  $('csv').disabled=$('step').disabled=$('stl').disabled=true
  $('notice').textContent=msg
- for(const id of ['electric','stats','foot','details','grid','where','drive'])$(id).textContent=''
+ for(const id of ['refinement','electric','stats','foot','details','grid','where','drive'])$(id).textContent=''
  for(const id of ['cut','view'])$(id).width=$(id).width
  }
  if(!valid)return pause(closed&&effective>w*height*1.000001?'Flow exceeds core speed × area. Verify units, core speed and flow at the same plane.':'Check input ranges. No usable span within the hub, edge and blockage limits.')
  hub=h;blades=B
  function section(r,radius){
  const U=L*V*r/radius,W=hypot(U,2*V/3),phi=atan2(2*V/3,U)
- const c=auto?Math.min(.22*radius,1.5*r,8*PI*r*(2/9)*(V/W)**2/(B*cl*cos(phi))):
+ const c=auto?smoothCap(.22*radius,1.5*r,8*PI*r*(2/9)*(V/W)**2/(B*cl*cos(phi))):
  num('root')+(num('tip')-num('root'))*(r-h)/(radius-h)
  const beta=phi+(offset-alpha)*deg
  const ring=foil.map(([x,y])=>[c*(x*cos(beta)-y*sin(beta)),c*(x*sin(beta)+y*cos(beta)),r])
@@ -161,7 +165,30 @@ function calculate(){
  else hi=mid
  }
  R=lo
- rows=Array.from({length:41},(_,i)=>section(h+(R-h)*i/40,R))
+ // Compare each interval against the next, twice as dense sampling.
+ const fraction=+$('probe').value/+$('probe').max
+ let samples=Array.from({length:41},(_,i)=>section(h+(R-h)*i/40,R))
+ let delta
+ for(;;){
+ const n=samples.length-1,next=[]
+ delta=0
+ for(let i=0;i<n;i++){
+ const a=samples[i],b=samples[i+1],mid=section((a.r+b.r)/2,R)
+ next.push(a,mid)
+ delta=Math.max(delta,Math.abs(mid.c-(a.c+b.c)/2))
+ for(let j=0;j<foil.length;j++){
+ const [x,y]=mid.ring[j],p=a.ring[j],q=b.ring[j]
+ delta=Math.max(delta,hypot(x-(p[0]+q[0])/2,y-(p[1]+q[1])/2))
+ }
+ }
+ if(n>=80&&(delta<=.005||n>=640))break
+ next.push(samples[n])
+ samples=next
+ }
+ rows=samples
+ $('probe').max=rows.length-1
+ $('probe').value=Math.round(fraction*(rows.length-1))
+ $('refinement').textContent=rows.length+' sections · '+delta.toPrecision(3)+' mm maximum midpoint change on doubling. '+(delta>.005?'Section limit reached before the 0.005 mm target.':'Within the 0.005 mm target.')
  extent=Math.max(...rows.map(sweep))
  if(extent>bound+1e-7||R<=h+1||rows.some(s=>s.ring.some(([x,y,z])=>Math.abs(x)>=z*Math.tan(PI/B))))
  return pause('Blade exceeds its envelope or sector. Reduce chord, enlarge the box or change the hub.')
@@ -180,7 +207,7 @@ function calculate(){
  if(!closed&&unit!=='unknown'&&Q/V>A)warnings.push('Jet area exceeds box area. Confirm that the box describes mounting space only.')
  $('notice').textContent=warnings.join(' ')
  const best=match(num('cp')*power,N),winner=best.filter(Boolean).sort((a,b)=>b.rpm-a.rpm)[0]
- $('electric').innerHTML=winner?`<div class="row"><h2>Predicted electrical power</h2><span style="font-size:30px;font-weight:700">${fmt(winner.watts)} W</span></div>
+ $('electric').innerHTML=winner?`<div class="row"><h2>Predicted electrical power · steady state</h2><span style="font-size:30px;font-weight:700">${fmt(winner.watts)} W</span></div>
  DC load · ${fmt(winner.I*num('load'))} V × ${fmt(winner.I)} A · ${fmt(winner.rpm)} generator RPM
  <details><summary>How power is calculated</summary>
  <p>Assumed peak Cₚ ${num('cp')} at ${fmt(N)} rotor RPM. The gear model balances shaft power against electrical demand including losses at the loaded speed.</p>
@@ -188,7 +215,7 @@ function calculate(){
  Generated voltage ≈ ${fmt(winner.rpm)} RPM ÷ ${num('kv')} RPM/V = ${fmt(winner.rpm/num('kv'))} V<br>
  Current ≈ ${fmt(winner.rpm/num('kv'))} V ÷ (${num('res')} Ω winding + ${num('load')} Ω load) = ${fmt(winner.I)} A<br>
  Electrical output ≈ ${fmt(winner.I)}² × ${num('load')} = ${fmt(winner.watts)} W
- </details><small>Estimate from an assumed power curve. Change Generator &amp; load to match your rig. Blade shape alone does not update Cₚ.</small>`:
+ </details><small>Constant wind and load after spin-up. Startup and gusts are excluded. Change Generator &amp; load to match your rig. Blade shape alone does not update Cₚ.</small>`:
  'Predicted electrical power unavailable. No gear combination meets the generator limits.'
  const cards=list=>list.map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')
  $('stats').innerHTML=cards([['Blade span',+(R-h).toFixed(2)+' mm'],['Airfoil candidate','NACA 4408'],['Design RPM',Math.round(N)],['Wind power',fmt(power)+' W']])
@@ -212,19 +239,19 @@ function polygon(ctx,pts,fill,stroke){
  if(stroke){ctx.strokeStyle=stroke;ctx.stroke()}
 }
 function rotor(){
- const [ctx,w,h]=surface('view'),k=.43*Math.min(w,h)/Math.max(extent,rows[0].c*.8,rows[40].c*.8),a=yaw*deg
+ const [ctx,w,h]=surface('view'),k=.43*Math.min(w,h)/Math.max(extent,rows[0].c*.8,rows.at(-1).c*.8),a=yaw*deg
  ctx.translate(w/2,h/2)
  ctx.strokeStyle='#679098';ctx.setLineDash([4,5]);ctx.beginPath();ctx.ellipse(0,0,k*R*cos(a),k*R,0,0,2*PI);ctx.stroke();ctx.setLineDash([])
  for(let j=0;j<blades;j++){
  const b=j*2*PI/blades
  const project=([x,y,z])=>[k*((x*cos(b)+z*sin(b))*cos(a)+y*sin(a)),k*(x*sin(b)-z*cos(b))]
  const strips=rows.map(s=>s.ring.map(project))
- for(let i=0;i<40;i++){
+ for(let i=0;i<rows.length-1;i++){
  const s=strips[i],t=strips[i+1],g=ctx.createLinearGradient(...s[60],...s[0])
  g.addColorStop(0,'#68c3bd');g.addColorStop(.3,'#edffef');g.addColorStop(1,'#69afa9')
  for(const side of [ring=>ring.slice(0,61),ring=>[...ring.slice(60),ring[0]]])polygon(ctx,[...side(s),...side(t).reverse()],g,g)
  }
- polygon(ctx,strips[40],'#6cacaa')
+ polygon(ctx,strips.at(-1),'#6cacaa')
  if(!j){ctx.lineWidth=3;polygon(ctx,strips[+$('probe').value],'#ffb55b','#ffb55b');ctx.lineWidth=1}
  }
  for(const [r,color] of [[1,'#81a6aa'],[.82,'#315864'],[.34,'#f9b35e']]){
@@ -260,7 +287,7 @@ function mesh(){
  const normal=[v*z-w*y,w*x-u*z,u*y-v*x],length=hypot(...normal)
  out.push('facet normal '+normal.map(x=>x/length).join(' '),'outer loop',...[a,b,c].map(p=>'vertex '+p.join(' ')),'endloop','endfacet')
  }
- for(let i=0;i<40;i++){
+ for(let i=0;i<rows.length-1;i++){
  const a=rows[i].ring,b=rows[i+1].ring
  for(let j=0;j<120;j++){
  const k=(j+1)%120
@@ -268,7 +295,7 @@ function mesh(){
  }
  }
  // Bridge corresponding upper and lower samples to close each end.
- for(const end of [0,40]){
+ for(const end of [0,rows.length-1]){
  const ring=rows[end].ring
  function cap(i,j,k){const p=[ring[i],ring[j],ring[k]];face(...(end?p:p.reverse()))}
  for(let i=0;i<60;i++){
@@ -278,7 +305,7 @@ function mesh(){
  }
  out.push('endsolid blade');return out.join('\n')
 }
-// AP214 boundary representation. Each skin interpolates the 41 computed
+// AP214 boundary representation. Each skin interpolates the computed
 // sections. Shared edges connect the two skins and their planar end faces.
 function bladeStep(){
  const lines=[]
@@ -299,15 +326,27 @@ function bladeStep(){
  for(let i=1;i<a.length;i++)out.push(handle(i-1,1),handle(i,-1),a[i])
  return out
  }
- function knots(n){
- return [list(Array.from({length:n+1},(_,i)=>i===0||i===n?4:3)),
+ // Natural cubic interpolation along the span. Solve the tridiagonal
+ // 1:4:1 system, then clamp both ends of the uniform cubic B-spline.
+ function spanControls(points){
+ const n=points.length-1,b=points.map(p=>p.slice()),f=[0]
+ for(let i=1;i<n;i++){
+ f[i]=1/(4-f[i-1])
+ b[i]=points[i].map((v,j)=>(6*v-b[i-1][j])*f[i])
+ }
+ for(let i=n-1;i>0;i--)b[i]=b[i].map((v,j)=>v-f[i]*b[i+1][j])
+ const near=(i,k)=>b[i].map((v,j)=>(2*v+b[k][j])/3)
+ return [b[0],near(0,1),...b.slice(1,n),near(n,n-1),b[n]]
+ }
+ function knots(n,mult=3){
+ return [list(Array.from({length:n+1},(_,i)=>i===0||i===n?4:mult)),
  list(Array.from({length:n+1},(_,i)=>i+'.'))]
  }
- const [mu,ku]=knots(60),[mv,kv]=knots(40)
+ const [mu,ku]=knots(60),[mv,kv]=knots(rows.length-1,1)
  const vertex=p=>add("VERTEX_POINT('',"+point(p)+")")
- const vertices=[0,40].map(i=>[0,60].map(j=>vertex(rows[i].ring[j])))
+ const vertices=[0,rows.length-1].map(i=>[0,60].map(j=>vertex(rows[i].ring[j])))
  function edge(a,b,pts,m,k){
- const curve=add("B_SPLINE_CURVE_WITH_KNOTS('',3,"+list(pts)+",.UNSPECIFIED.,.F.,.F.,"+m+","+k+",.PIECEWISE_BEZIER_KNOTS.)")
+ const curve=add("B_SPLINE_CURVE_WITH_KNOTS('',3,"+list(pts)+",.UNSPECIFIED.,.F.,.F.,"+m+","+k+",.UNSPECIFIED.)")
  return add("EDGE_CURVE('',"+a+","+b+","+curve+",.T.)")
  }
  const faces=[],ends=[[],[]],rails=[]
@@ -319,10 +358,10 @@ function bladeStep(){
  const sections=rows.map(s=>[...s.ring,s.ring[0]])
  for(const side of [0,1]){
  const grid=sections.map(row=>controls(row.slice(side*60,side*60+61)))
- const net=grid[0].map((_,u)=>controls(grid.map(row=>row[u])).map(point))
- const skin=add("B_SPLINE_SURFACE_WITH_KNOTS('',3,3,"+list(net.map(list))+",.UNSPECIFIED.,.F.,.F.,.F.,"+[mu,mv,ku,kv].join(',')+",.PIECEWISE_BEZIER_KNOTS.)")
+ const net=grid[0].map((_,u)=>spanControls(grid.map(row=>row[u])).map(point))
+ const skin=add("B_SPLINE_SURFACE_WITH_KNOTS('',3,3,"+list(net.map(list))+",.UNSPECIFIED.,.F.,.F.,.F.,"+[mu,mv,ku,kv].join(',')+",.UNSPECIFIED.)")
  if(!side)for(const j of [0,1])rails.push(edge(vertices[0][j],vertices[1][j],net[180*j],mv,kv))
- for(const i of [0,1])ends[i].push(edge(vertices[i][side],vertices[i][1-side],net.map(col=>col[120*i]),mu,ku))
+ for(const i of [0,1])ends[i].push(edge(vertices[i][side],vertices[i][1-side],net.map(col=>col[i*(rows.length+1)]),mu,ku))
  face(skin,[[ends[0][side],true],[rails[1-side],true],[ends[1][side],false],[rails[side],false]])
  }
  face(add("PLANE('',"+axis(hub)+")"),ends[0].map(e=>[e,false]),'.F.')
@@ -361,7 +400,7 @@ $('controls').oninput=e=>{
 }
 $('controls').onsubmit=e=>e.preventDefault()
 $('probe').oninput=render
-$('reset').onclick=()=>{$('controls').reset();lastUnit='cfm';$('probe').value=27;yaw=24;calculate()}
+$('reset').onclick=()=>{$('controls').reset();lastUnit='cfm';$('probe').value=Math.round(.675*$('probe').max);yaw=24;calculate()}
 $('front').onclick=()=>{yaw=0;render()}
 $('tilt').onclick=()=>{yaw=45;render()}
 $('view').onpointerdown=e=>$('view').setPointerCapture(e.pointerId)
