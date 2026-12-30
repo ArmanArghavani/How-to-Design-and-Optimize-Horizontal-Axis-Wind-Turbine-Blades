@@ -31,13 +31,43 @@ with sync_playwright() as pw:
         page.wait_for_selector('#search[data-state=done]',timeout=120000)
         assert page.is_enabled('#step')
         result=page.evaluate("""()=>{
-            const watts=Array.from(document.querySelectorAll('#search td:last-child'),el=>parseFloat(el.textContent)||0)
-            return [watts[0],Math.max(...watts),parseFloat(document.querySelector('#electric span').textContent)]
+            const scores=Array.from(document.querySelectorAll('#search td:last-child'),el=>parseFloat(el.textContent)||0)
+            const active=parseFloat(document.querySelector('#search tr.active td:last-child').textContent)
+            const actual=byPeak()?+analysis.peak.cp.toFixed(5):parseFloat(document.querySelector('#electric span').textContent)
+            return [scores[0],Math.max(...scores),active,actual]
         }""")
-        assert result[2]>=result[0] and result[2]==result[1]
+        assert result[2]>=result[0] and result[2]==result[1]==result[3],result
         return result
-    print('Starting and best load watts',wait_search())
+    print('Peak objective',wait_search())
     assert page.evaluate("selected.code===code && analysis.L===selected.L && analysis.op.bad===0 && extent<=275.00001")
+    assert page.evaluate("Math.abs(gearbox.stages.reduce((p,s)=>p*s.teeth/20,1)-gearbox.ratio)<1e-10")
+    assert page.evaluate("gearbox.stages.every(s=>Math.abs(s.output-s.input-(s.teeth+20)/2)<1e-8)")
+    original=page.locator('#gearView').screenshot()
+    page.click('#gearExplode')
+    assert page.locator('#gearView').screenshot()!=original
+    page.click('#gearFront')
+    front=page.locator('#gearView').screenshot()
+    page.locator('#turn').press('ArrowRight')
+    assert page.locator('#gearView').screenshot()!=front
+    page.click('#gearIso')
+    suggestion=page.evaluate('analysis.suggestion')
+    if suggestion:
+        page.click('#applyLoad')
+        wait_search()
+        close(float(page.input_value('#load')),suggestion['load'])
+        assert page.evaluate('Math.abs(analysis.op.tsr-analysis.peak.tsr)<.02')
+        print('Matched load',page.inner_text('.comparison')[:260])
+    page.click('#reset')
+    page.fill('#wind','8')
+    wait_search()
+    assert 'Generator limited' in page.inner_text('.comparison')
+    assert page.evaluate('gearbox.rpm*gearbox.ratio<=5000 && analysis.op.cp<analysis.peak.cp')
+    print('8 m/s',page.inner_text('.comparison')[:350])
+    page.fill('#wind','')
+    assert page.is_disabled('#step') and not page.locator('#gearView').count()
+    page.click('#reset')
+    page.select_option('#goal','load')
+    print('Electrical objective',wait_search())
     page.select_option('#setup','open')
     assert page.is_disabled('#step')
     page.select_option('#setup','closed')
