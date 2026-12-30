@@ -25,7 +25,7 @@ with sync_playwright() as pw:
         }""",changes)
     manual=setup(shape='Manual',diam=550.82,block=30)
     assert abs(manual['R']-275)<.01
-    close(manual['rows'][27][1],33)
+    close(manual['rows'][round(.675*(len(manual['rows'])-1))][1],33)
     page.click('#reset')
     data=setup()
     assert '1.213 W' in page.inner_text('#electric')
@@ -66,9 +66,20 @@ with sync_playwright() as pw:
         close(W,hypot(10/3,20*r/data['R']))
         close(phi-beta,pi/36)
         assert re==round(1.225*W*c/.018)
-        # Annular momentum thrust versus projected section lift where uncapped.
-        if c<min(.22*data['R'],1.5*r)-1e-7:
-            close(3*.5*W**2*c*.8*(20*r/data['R']/W),4*pi*r*25*2/9)
+        ideal=4*pi*r*25*2/9/(3*.5*W**2*.8*(20*r/data['R']/W))
+        close(c,((.22*data['R'])**-12+(1.5*r)**-12+ideal**-12)**(-1/12))
+    n=len(data['rows'])-1
+    assert n>=80
+    def deviation(intervals):
+        def section(i):
+            r=25+(data['R']-25)*i/intervals
+            U=20*r/data['R']
+            W=hypot(U,10/3)
+            ideal=4*pi*r*25*2/9/(3*.5*W*U*.8)
+            return ((.22*data['R'])**-12+(1.5*r)**-12+ideal**-12)**(-1/12)
+        return max(abs(section(i+.5)-(section(i)+section(i+1))/2) for i in range(intervals))
+    print('Chord midpoint errors (mm)',[(i,deviation(i)) for i in [40,80,160,320,640]])
+    assert deviation(n)<=.005 and deviation(n//2)>.005
     P=.25*.5*1.225*pi*radius**2*125
     N=60*20/(2*pi*radius)
     results=page.evaluate('([P,N])=>match(P,N)',[P,N])
@@ -90,7 +101,7 @@ with sync_playwright() as pw:
     edges=Counter()
     for a,b,c in zip(pts[::3],pts[1::3],pts[2::3]):
         edges.update([(a,b),(b,c),(c,a)])
-    assert len(pts)==9836*3 and all(count==edges[b,a]==1 for (a,b),count in edges.items())
+    assert len(pts)==(240*(len(data['rows'])-1)+236)*3 and all(count==edges[b,a]==1 for (a,b),count in edges.items())
     close(max(hypot(x,z) for x,y,z in pts),data['extent'])
     page.select_option('#units','si')
     close(float(page.input_value('#flow')),7995*.0004719474432)
