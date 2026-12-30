@@ -1,7 +1,7 @@
 """Run with Python 3, Playwright and Chromium. Tests equations, not physical performance."""
 from collections import Counter
 from itertools import combinations_with_replacement
-from math import pi, hypot, isclose, prod
+from math import exp, pi, hypot, isclose, prod
 from pathlib import Path
 from shutil import which
 from playwright.sync_api import sync_playwright
@@ -23,11 +23,52 @@ with sync_playwright() as pw:
           calculate()
           return valid?{R,extent,rows:rows.map(({r,c,W,re,phi,beta})=>[r,c,W,re,phi,beta])}:null
         }""",changes)
-    manual=setup(shape='Manual',diam=550.82,block=30)
+    # Independent axial and tangential momentum plus load checks.
+    op=page.evaluate("""()=>{
+      const {op,flow,V,L,N,power}=analysis
+      const best=match(0,N,analysis).filter(Boolean).sort((a,b)=>b.rpm-a.rpm)[0]
+      const fine=solveRotor(flow,V,L,N,64,12).run(op.tsr)
+      return {op,best,power,R,hub,fine}
+    }""")
+    point=op['op']
+    assert point['bad']==point['limited']==point['outside']==0
+    assert abs(point['shaft']/op['fine']['shaft']-1)<.02
+    print('BEM shaft watts, normal and doubled resolution',point['shaft'],op['fine']['shaft'])
+    rotor=op['R']/1000
+    omega=point['tsr']*5/rotor
+    dr=(op['R']-op['hub'])/32000
+    axial=torque=0
+    for r,v,re,alpha,cl,cd,a,b,F,q,*_ in point['local']:
+        r/=1000
+        ct=4*F*a*(1-a) if a<=.4 else 8/9+(4*F-40/9)*a+(50/9-4*F)*a*a
+        axial+=pi*1.225*r*v*v*ct*dr/6
+        torque+=4*pi*1.225*r**3*v*omega*F*b*(1-a)*dr/6
+    assert abs(torque/point['torque']-1)<.001
+    assert abs(axial/point['thrust']-1)<.001
+    best=op['best']
+    assert abs(best['shaft']/point['shaft']-1)<.005
+    close(best['shaft']*.92**len(best['teeth']),best['watts']+2*best['I']**2)
+    for key in ['curveExport','polarExport','cellExport']:
+        with page.expect_download() as download:
+            page.click('#'+key)
+        assert len(download.value.path().read_text().splitlines())==dict(curveExport=48,polarExport=673,cellExport=193)[key]
+    setup(offset=3)
+    assert abs(page.evaluate('analysis.run(3.25).cp')-point['cp'])>.001
+    setup(offset=0,diam=300,setup='closed')
+    closed=page.evaluate('analysis.power')
+    setup(setup='open')
+    opened=page.evaluate('analysis.power')
+    assert closed>opened
+    area=pi*(page.evaluate('R')/1000)**2
+    analytic=.5*1.225*125*.9144**2/3*(1-exp(-3*area/.9144**2))
+    assert abs(opened/analytic-1)<1e-6
+    print('300 mm wind watts, closed and open',closed,opened)
+    page.click('#reset')
+    manual=setup(model="basic",shape='Manual',diam=550.82,block=30)
     assert abs(manual['R']-275)<.01
     close(manual['rows'][round(.675*(len(manual['rows'])-1))][1],33)
     page.click('#reset')
-    data=setup()
+    data=setup(model="basic")
     assert '1.213 W' in page.inner_text('#electric')
     setup(load=15)
     assert '1.213 W' not in page.inner_text('#electric')
@@ -114,7 +155,7 @@ with sync_playwright() as pw:
     close(setup(setup='open',mapped=False,units='si',flow=5*pi*.15**2)['extent'],110)
     close(setup(units='unknown')['extent'],190)
     page.click('#reset')
-    assert setup(limit=1) and 'No tested' in page.inner_text('#drive')
+    assert setup(limit=1) and 'No supported' in page.inner_text('#drive')
     page.click('#reset')
     page.set_viewport_size({'width':375,'height':800})
     assert page.evaluate('document.documentElement.scrollWidth')<=375
