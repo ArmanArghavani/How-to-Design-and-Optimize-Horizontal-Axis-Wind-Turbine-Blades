@@ -64,11 +64,15 @@ with sync_playwright() as pw:
     assert abs(opened/analytic-1)<1e-6
     print('300 mm wind watts, closed and open',closed,opened)
     page.click('#reset')
-    manual=setup(model="basic",shape='Manual',diam=550.82,block=30)
+    manual=setup(model="basic",shape='Manual',mount=False,diam=550.82,block=30)
     assert abs(manual['R']-275)<.01
     close(manual['rows'][round(.675*(len(manual['rows'])-1))][1],33)
     page.click('#reset')
     data=setup(model="basic")
+    close(data['rows'][0][0],45)
+    close(page.evaluate('socket().base'),25)
+    close(page.evaluate('socket().shoulder[0][2]'),33)
+    close(page.evaluate('socket().rings.at(-1)[0][2]'),45)
     assert '1.213 W' in page.inner_text('#electric')
     setup(load=15)
     assert '1.213 W' not in page.inner_text('#electric')
@@ -109,7 +113,7 @@ with sync_playwright() as pw:
                     cylinders+=1
                     close(surface.Cylinder().Radius(),3)
                     close(surface.LastVParameter()-surface.FirstVParameter(),6)
-                    close(surface.Value(surface.FirstUParameter(),surface.FirstVParameter()).Z(),11)
+                    close(surface.Value(surface.FirstUParameter(),surface.FirstVParameter()).Z(),25)
                 faces.Next()
             assert cylinders==2
             props=GProp_GProps()
@@ -129,14 +133,14 @@ with sync_playwright() as pw:
     assert n>=80
     def deviation(intervals):
         def section(i):
-            r=25+(data['R']-25)*i/intervals
+            r=45+(data['R']-45)*i/intervals
             U=20*r/data['R']
             W=hypot(U,10/3)
             ideal=4*pi*r*25*2/9/(3*.5*W*U*.8)
             return ((.22*data['R'])**-12+(1.5*r)**-12+ideal**-12)**(-1/12)
         return max(abs(section(i+.5)-(section(i)+section(i+1))/2) for i in range(intervals))
     print('Chord midpoint errors (mm)',[(i,deviation(i)) for i in [40,80,160,320,640]])
-    assert deviation(n)<=.005 and deviation(n//2)>.005
+    assert deviation(n)<=.005 and (n==80 or deviation(n//2)>.005)
     P=.25*.5*1.225*pi*radius**2*125
     N=60*20/(2*pi*radius)
     results=page.evaluate('([P,N])=>match(P,N)',[P,N])
@@ -158,7 +162,7 @@ with sync_playwright() as pw:
     edges=Counter()
     for a,b,c in zip(pts[::3],pts[1::3],pts[2::3]):
         edges.update([(a,b),(b,c),(c,a)])
-    assert len(pts)==(240*(len(data['rows'])-1)+1198)*3 and all(count==edges[b,a]==1 for (a,b),count in edges.items())
+    assert len(pts)==(240*(len(data['rows'])-1)+16318)*3 and all(count==edges[b,a]==1 for (a,b),count in edges.items())
     close(max(hypot(x,z) for x,y,z in pts),data['extent'])
     page.select_option('#units','si')
     close(float(page.input_value('#flow')),7995*.0004719474432)
