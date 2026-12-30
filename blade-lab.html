@@ -20,13 +20,13 @@ input[type=range]{flex:1;accent-color:#158574;min-width:50px}table{width:100%;te
 @media(max-width:800px){main{grid-template-columns:1fr}#stats,.metrics{grid-template-columns:1fr 1fr}article,aside,section{padding:13px}#view{height:300px}}
 select{padding:8px;background:#eff4f0;border:1px solid #ccdcd3;border-radius:7px;color:inherit}summary{cursor:pointer;font-weight:600;margin:14px 0}b{font-size:18px} .metrics{gap:10px} #drive p{margin:12px 0} </style>
 <header><div><strong>WIND TUNNEL / NACA 4408</strong><h1>Blade Lab</h1></div><nav><button id="reset">Reset example</button><button id="csv">Station CSV</button><button id="stl">STL ↓</button><button id="step" class="primary">Blade STEP ↓</button></nav></header>
-<p>Enter the available space and air supply. The model sizes a three-blade rotor within the fixed diameter limit and compares loaded generator speeds.</p>
+<p>Enter the available space and air supply. Engineering mode uses simulated lift and drag. The model sizes a three-blade rotor within the fixed diameter limit and compares loaded generator speeds.</p>
 <section id="electric" aria-live="polite" style="background:#123f42;color:white"></section><main><aside><form id="controls"><h2>01 &nbsp; Test conditions</h2>
-<div id="basic"></div>
+<label>Model<select id="model"><option value="bem">Engineering BEM</option><option value="basic">Basic</option></select></label><div id="basic"></div>
 <label>Flow setup<select id="setup"><option value="closed">Closed tunnel</option><option value="open">Open jet / air</option></select></label>
 <label>Airflow<select id="units"><option value="unknown">Estimate</option><option value="cfm">CFM</option><option value="si">m³/s</option></select></label>
 <div id="volume" hidden></div>
-<small>Use actual flow at the test plane. A fan’s free-air rating can overstate tunnel flow. Enter core speed at the empty rotor plane. Estimate uses tapered edges in a tunnel and uniform box flow in open air.</small>
+<small>Use actual flow at the test plane. A fan’s free-air rating can overstate tunnel flow. Enter core speed at the empty rotor plane. Unknown flow uses a wall deficit in tunnels or speed × box area in open air. Engineering fits a closed-section power law or an open Gaussian jet to that flow.</small>
 <details><summary>Flow edges &amp; clearance</summary><div id="edges"></div><label>Use measured edge<input type="checkbox" id="mapped"></label><div id="measured"></div><small>Measure from each wall to steady, uniform flow. Enter the largest exclusion. Upstream wall length starts at the test section entrance. The 10% blockage cap is an adjustable design choice.</small></details>
 <details><summary>Rotor &amp; airfoil</summary><div id="size"></div>
 <label>Chord<select id="shape"><option>Auto</option><option>Manual</option></select></label>
@@ -36,13 +36,13 @@ select{padding:8px;background:#eff4f0;border:1px solid #ccdcd3;border-radius:7px
 <small>Illustrative permanent-magnet DC generator. Replace every assumption with measurements. Kv is open-circuit RPM per volt. Limits are example screening values only.</small></details>
 </form>
 <div id="foot"></div><div id="notice" role="status"></div>
-<small>Air density 1.225 kg/m³ · viscosity 1.8 × 10⁻⁵ Pa·s. One-third ideal slowdown, no wake rotation. No wall correction.</small>
-<details><summary>How estimates work</summary><small>Closed tunnel uses the largest of a 5% edge, flat-plate thickness and a linear edge deficit inferred from flow. Open air reserves 10% of the smaller width per edge and, with known flow, 20% of the equivalent jet radius. Mapped edges replace these guesses. No turbulence intensity is inferred.<br><br>Wind power = ½ρπR²V³. Shaft power = peak Cₚ × wind power × x(2−x), where x is actual RPM divided by design RPM. The gear search balances this with the generator load. See the guide for equations.</small></details></aside>
+<small>Sizing assumptions · Air density 1.225 kg/m³ · viscosity 1.8 × 10⁻⁵ Pa·s. One-third ideal slowdown, no wake rotation. No wall correction.</small>
+<details><summary>How estimates work</summary><small>Closed tunnel uses the largest of a 5% edge, flat-plate thickness and a linear edge deficit inferred from flow. Open air reserves 10% of the smaller width per edge and, with known flow, 20% of the equivalent jet radius. Mapped edges replace these guesses. No turbulence intensity is inferred.<br><br>Engineering mode integrates local wind power and solves blade forces iteratively. The following applies only to Basic. Wind power = ½ρπR²V³. Shaft power = peak Cₚ × wind power × x(2−x), where x is actual RPM divided by design RPM. The gear search balances this with the generator load. See the guide for equations.</small></details></aside>
 <article><div class="row"><h2>02 &nbsp; Rotor preview</h2><nav><button id="front">Front</button><button id="tilt">Oblique</button></nav></div>
 <canvas id="view" aria-label="Rotor with selected blade station in orange"></canvas>
 <small>Approximate surface view. Drag sideways to turn the rotor. Dashed circle marks the nominal radius. Hub shown for scale.</small>
 <div id="stats"></div>
-<hr><div id="drive"></div><hr><div class="row"><h2>03 &nbsp; Inspect a section</h2><span id="where"></span></div>
+<hr><div id="engineering"></div><div id="drive"></div><hr><div class="row"><h2>03 &nbsp; Inspect a design section</h2><span id="where"></span></div>
 <label>Root <input id="probe" type="range" min="0" max="40" value="27" aria-label="Station along blade"> Tip</label>
 <canvas id="cut" aria-label="Airfoil with chord line and relative flow direction"></canvas>
 <div id="details"></div></article></main>
@@ -67,7 +67,7 @@ field('size','diam','Max diameter (mm)',550,50,2000)
 field('size','gap','Side margin (mm)',10,0,1000)
 field('size','hubR','Hub radius (mm)',25,1,999)
 field('size','tsr','Design speed ratio',4,2,10)
-field('size','lift','Design Cl',.8,.2,2)
+field('size','lift','Sizing Cl',.8,.2,2)
 field('size','attack','Attack (°)',5,-5,15)
 field('size','offset','Pitch offset (°)',0,-15,15)
 field('manual','root','Root chord (mm)',60,1,400)
@@ -81,15 +81,139 @@ field('motor','limit','Max gen RPM',5000,1,100000)
 field('motor','amps','Max current (A)',1,.001,1000)
 const num=id=>$(id).valueAsNumber
 // Enumerate unordered combinations of 20–80 tooth drivers and 20 tooth pinions.
-function match(P,N){
+// Embedded NACA 4408 polars, generated by polar.py. All solves run locally.
+const [reGrid,polarTable]=[[5000,7500,10000,15000,20000,30000,40000,60000,100000,200000,400000,800000],[[[-0.74754,0.27564,0.99007],[-0.71147,0.26256,0.98879],[-0.67634,0.25113,0.98572],[-0.63979,0.24003,0.98304],[-0.60227,0.22909,0.98271],[-0.56408,0.21824,0.98456],[-0.52545,0.20743,0.98737],[-0.4865,0.19666,0.99018],[-0.44734,0.18595,0.99252],[-0.40817,0.17534,0.99424],[-0.36932,0.16483,0.99539],[-0.33099,0.15436,0.99613],[-0.29339,0.14399,0.99652],[-0.25675,0.13373,0.99665],[-0.22136,0.12361,0.99658],[-0.18755,0.11367,0.99637],[-0.1557,0.10401,0.99609],[-0.12623,0.09475,0.99585],[-0.09978,0.08601,0.99581],[-0.07758,0.0779,0.99603],[-0.06246,0.07058,0.99639],[-0.05996,0.06406,0.99654],[-0.0773,0.05808,0.9958],[-0.11428,0.05257,0.99385],[0.00902,0.05126,0.9972],[0.09573,0.05257,0.99713],[0.17352,0.0547,0.9967],[0.24641,0.05755,0.99673],[0.31413,0.06128,0.99693],[0.37659,0.06601,0.99702],[0.43414,0.07178,0.99693],[0.4872,0.07862,0.99664],[0.53591,0.0866,0.99621],[0.58008,0.09579,0.99575],[0.61923,0.10635,0.99534],[0.65267,0.11859,0.99498],[0.68096,0.13253,0.99469],[0.70731,0.14747,0.99474],[0.73522,0.16261,0.99511],[0.7665,0.17755,0.99553],[0.80106,0.19221,0.99565],[0.83771,0.20664,0.99546],[0.8754,0.22096,0.99514],[0.91351,0.23531,0.99493],[0.95167,0.24976,0.99512],[0.98962,0.26442,0.99567],[1.02702,0.27929,0.9961],[1.06316,0.29417,0.9961],[1.09715,0.3088,0.9954],[1.13022,0.3233,0.99307],[1.18331,0.34132,0.98909],[1.22572,0.35375,0.98727],[1.25987,0.36129,0.98406],[1.08809,0.38349,0.97259],[0.86351,0.39627,0.96399],[0.87859,0.40832,0.93241]],[[-0.80675,0.29891,0.93528],[-0.78323,0.28913,0.94823],[-0.68723,0.27807,0.96709],[-0.5048,0.26111,0.97472],[-0.47099,0.24859,0.98351],[-0.63297,0.23981,0.99291],[-0.56309,0.21774,0.99457],[-0.47954,0.19497,0.99412],[-0.44043,0.18339,0.99187],[-0.40067,0.17232,0.99015],[-0.36111,0.16142,0.99008],[-0.32213,0.15056,0.99119],[-0.28402,0.13973,0.99262],[-0.24699,0.12895,0.99387],[-0.21122,0.11825,0.99477],[-0.17689,0.10769,0.99531],[-0.14409,0.09741,0.99547],[-0.11256,0.08757,0.99503],[-0.10566,0.08108,0.9906],[-0.15757,0.07955,0.98974],[-0.16829,0.07296,0.98602],[-0.05511,0.0591,0.96485],[-0.04186,0.05047,0.97531],[-0.08216,0.0457,0.98871],[0.01318,0.04264,0.99497],[0.10266,0.0441,0.99689],[0.17995,0.04642,0.99612],[0.25204,0.04948,0.99602],[0.31874,0.05347,0.99621],[0.38013,0.05846,0.99627],[0.43679,0.06448,0.99608],[0.48915,0.07158,0.99561],[0.53729,0.07983,0.99496],[0.58081,0.08938,0.99428],[0.61869,0.10052,0.99366],[0.6496,0.11366,0.99296],[0.67516,0.1286,0.99243],[0.70022,0.14446,0.99261],[0.7285,0.16043,0.99381],[0.76119,0.17601,0.99522],[0.79708,0.19125,0.99653],[0.83459,0.2065,0.99756],[0.87246,0.22198,0.99775],[0.92369,0.23975,0.9958],[0.98784,0.25761,0.99064],[0.76419,0.26761,0.9769],[0.79183,0.27976,0.9584],[1.10707,0.29928,0.95405],[1.16346,0.31148,0.95746],[1.19701,0.32335,0.95919],[1.2304,0.33382,0.96103],[1.26195,0.34403,0.96316],[1.26691,0.35756,0.96163],[1.04543,0.37974,0.96313],[0.90449,0.38809,0.96587],[0.89822,0.4051,0.9608]],[[-0.81882,0.29452,0.9543],[-0.79048,0.28559,0.96346],[-0.76079,0.27719,0.96963],[-0.73136,0.26928,0.97402],[-0.70288,0.26054,0.97954],[-0.67014,0.24899,0.98731],[-0.63713,0.23681,0.99274],[-0.59245,0.22423,0.99532],[-0.43828,0.208,0.99639],[-0.49432,0.19464,0.99638],[-0.36146,0.162,0.99368],[-0.31918,0.14911,0.99213],[-0.28014,0.1377,0.98935],[-0.24208,0.12646,0.98848],[-0.20563,0.11539,0.98978],[-0.17074,0.1045,0.99182],[-0.1373,0.0939,0.99336],[-0.10522,0.08383,0.99327],[-0.17298,0.08536,0.98959],[-0.23823,0.0841,0.99346],[-0.29733,0.07992,0.9919],[-0.3435,0.07282,0.9909],[-0.33763,0.06297,0.96788],[-0.15679,0.04413,0.56602],[0.01063,0.0376,0.9882],[0.107,0.03925,0.99618],[0.18316,0.04164,0.99511],[0.25441,0.04486,0.99501],[0.3203,0.04903,0.99531],[0.381,0.0542,0.99539],[0.43722,0.06039,0.99505],[0.48949,0.06762,0.9943],[0.53772,0.07602,0.99324],[0.58115,0.0858,0.99204],[0.61791,0.09734,0.99066],[0.64696,0.11109,0.98897],[0.67158,0.12678,0.98866],[0.69627,0.14343,0.99163],[0.72489,0.16012,0.99561],[0.75905,0.17669,0.99672],[0.83066,0.19992,0.99545],[0.85607,0.21728,0.99402],[0.71525,0.2294,0.98773],[0.74533,0.24204,0.97507],[1.03863,0.26053,0.97411],[1.07658,0.27409,0.97237],[1.1122,0.28603,0.96705],[1.14549,0.29691,0.96378],[1.17751,0.30736,0.96429],[1.20882,0.31761,0.96844],[1.24007,0.32837,0.97222],[1.26853,0.33959,0.97381],[1.16001,0.35859,0.97],[0.89155,0.37463,0.96535],[0.8941,0.39187,0.95889],[0.89936,0.40751,0.94258]],[[-0.80994,0.29009,0.86712],[-0.7791,0.28025,0.89103],[-0.74676,0.27026,0.91106],[-0.71077,0.2603,0.92755],[-0.64038,0.24996,0.94555],[-0.5109,0.23841,0.95602],[-0.46175,0.22831,0.97071],[-0.47244,0.22076,0.98535],[-0.56636,0.21515,0.9826],[-0.47995,0.20383,0.9499],[-0.40002,0.19109,0.94684],[-0.41067,0.17746,0.98036],[-0.37799,0.16569,0.99186],[-0.36779,0.14953,0.98951],[-0.2018,0.11245,0.98585],[-0.16877,0.10099,0.98722],[-0.13226,0.09,0.98638],[-0.09762,0.07958,0.98787],[-0.07738,0.07101,0.98296],[-0.22181,0.07956,0.9841],[-0.33467,0.07907,0.96126],[-0.36998,0.07039,0.98028],[-0.29365,0.05641,0.99381],[-0.16163,0.04358,0.99505],[-0.04525,0.03323,0.95435],[0.11148,0.03391,0.9924],[0.18525,0.03632,0.99248],[0.25506,0.03974,0.99301],[0.31977,0.04416,0.99382],[0.37968,0.04954,0.99388],[0.43588,0.05588,0.99299],[0.48862,0.06324,0.99125],[0.53716,0.07185,0.98885],[0.57965,0.08201,0.98612],[0.61436,0.09422,0.98285],[0.64483,0.10899,0.98153],[0.67054,0.12548,0.9837],[0.75263,0.15333,0.98282],[0.81483,0.17473,0.98889],[0.72534,0.18875,0.9911],[0.84639,0.20498,0.98916],[0.94913,0.21886,0.98289],[0.98649,0.23217,0.97631],[1.02263,0.24496,0.97045],[1.05773,0.2567,0.96351],[1.0918,0.26829,0.95431],[1.12457,0.27986,0.94669],[1.15583,0.2916,0.94152],[1.18563,0.30355,0.93776],[1.21377,0.31564,0.93416],[1.22561,0.32919,0.92644],[1.06336,0.34655,0.92084],[0.90039,0.35953,0.90294],[0.89714,0.37191,0.89812],[0.90096,0.38455,0.89072],[0.90474,0.39861,0.87508]],[[-0.80345,0.28742,0.81764],[-0.77427,0.27849,0.84107],[-0.74408,0.26898,0.86277],[-0.71337,0.25901,0.88523],[-0.68176,0.24867,0.90753],[-0.64693,0.23828,0.9242],[-0.55268,0.2267,0.93975],[-0.4406,0.21598,0.93991],[-0.42213,0.20753,0.9617],[-0.41581,0.19922,0.98091],[-0.48158,0.19094,0.98323],[-0.43748,0.18007,0.94041],[-0.37272,0.16886,0.85069],[-0.37067,0.15565,0.8552],[-0.3507,0.14299,0.9434],[-0.33354,0.1275,0.971],[-0.17834,0.09334,0.96885],[-0.10109,0.07676,0.98371],[-0.0637,0.06719,0.97979],[-0.13699,0.06847,0.96398],[-0.28342,0.07305,0.93677],[-0.37464,0.06896,0.83666],[-0.25456,0.05227,0.98978],[-0.12085,0.04014,0.99662],[-0.01439,0.03213,0.97562],[0.11237,0.03077,0.98253],[0.18502,0.03336,0.98945],[0.25381,0.0369,0.99178],[0.31775,0.04144,0.99339],[0.37742,0.04691,0.99353],[0.43369,0.05333,0.99186],[0.48662,0.06084,0.98832],[0.53566,0.06962,0.98499],[0.57778,0.08015,0.98105],[0.61301,0.09364,0.97821],[0.64677,0.10788,0.97623],[0.7749,0.1413,0.93973],[0.81945,0.16077,0.96837],[0.85144,0.1767,0.9871],[0.88537,0.1909,0.98193],[0.9271,0.20435,0.97016],[0.96307,0.21751,0.96054],[0.99753,0.23008,0.94869],[1.03052,0.24201,0.93436],[1.06265,0.25394,0.92097],[1.09474,0.26628,0.91129],[1.12663,0.27888,0.90771],[1.15786,0.29125,0.90557],[1.18833,0.30318,0.90257],[1.21768,0.31474,0.90063],[1.243,0.32606,0.89828],[1.20134,0.34031,0.89552],[0.96907,0.35842,0.90178],[0.9029,0.36847,0.89352],[0.90441,0.38143,0.89661],[0.90765,0.39597,0.88996]],[[-0.75757,0.28149,0.73745],[-0.76107,0.27287,0.76774],[-0.73286,0.26423,0.81138],[-0.70233,0.25535,0.84363],[-0.67145,0.24607,0.86559],[-0.64058,0.23651,0.8819],[-0.60974,0.22679,0.89533],[-0.57853,0.21696,0.90631],[-0.546,0.20701,0.91398],[-0.51037,0.19677,0.92019],[-0.4754,0.1862,0.92933],[-0.4532,0.17559,0.93952],[-0.43265,0.16452,0.94628],[-0.40788,0.15291,0.91921],[-0.37885,0.14082,0.81964],[-0.36188,0.12837,0.73573],[-0.35011,0.11646,0.77723],[-0.33918,0.10481,0.89044],[-0.31793,0.09266,0.90436],[-0.01512,0.05411,0.97944],[-0.09335,0.05617,0.94767],[-0.27457,0.06146,0.71142],[-0.21739,0.0463,0.95427],[-0.09658,0.03573,0.99261],[0.01213,0.02979,0.98167],[0.111,0.02694,0.96249],[0.1822,0.02993,0.9858],[0.24945,0.03366,0.99218],[0.31251,0.03829,0.99388],[0.37807,0.04431,0.98988],[0.50111,0.05321,0.97888],[0.58595,0.06208,0.95335],[0.62999,0.07073,0.933],[0.68401,0.08363,0.92863],[1.22863,0.05482,0.97513],[1.22185,0.07,0.97672],[1.09212,0.09588,0.90058],[0.92668,0.14121,0.83509],[0.78848,0.17395,0.82762],[0.77422,0.18866,0.80784],[0.77431,0.20153,0.74021],[0.78061,0.21368,0.73487],[0.78956,0.2256,0.75941],[0.80163,0.23769,0.7603],[0.82149,0.25015,0.75574],[0.87742,0.26357,0.79275],[0.93668,0.27701,0.82913],[0.92212,0.29038,0.84475],[0.86893,0.30171,0.82847],[0.87021,0.31348,0.82991],[0.87671,0.32498,0.82164],[0.8832,0.33746,0.80697],[0.88936,0.35095,0.79278],[0.8955,0.36525,0.78464],[0.9014,0.38018,0.77905],[0.90659,0.39566,0.77036]],[[-0.79068,0.28155,0.67898],[-0.76014,0.27209,0.71379],[-0.72885,0.26259,0.74639],[-0.69711,0.25306,0.77669],[-0.66523,0.24354,0.80449],[-0.63343,0.23402,0.82843],[-0.60177,0.22441,0.84717],[-0.57025,0.21467,0.86089],[-0.53895,0.20472,0.87323],[-0.50813,0.1945,0.88665],[-0.47828,0.18389,0.89972],[-0.45021,0.17288,0.9072],[-0.42472,0.16145,0.90876],[-0.40233,0.14967,0.90324],[-0.38268,0.13789,0.8787],[-0.36557,0.12626,0.82308],[-0.3537,0.11479,0.74028],[-0.3529,0.10424,0.7196],[-0.36225,0.09487,0.78178],[-0.38091,0.0858,0.8152],[-0.31214,0.06931,0.59748],[-0.1697,0.05385,0.76989],[-0.20391,0.04269,0.8746],[-0.08775,0.03256,0.97936],[0.01512,0.0278,0.97116],[0.10667,0.0249,0.95007],[0.1766,0.02802,0.98479],[0.28317,0.03298,0.99097],[0.4413,0.03853,0.99608],[0.55487,0.0442,0.99685],[0.65722,0.0502,0.99485],[0.7535,0.0568,0.98647],[0.85583,0.06361,0.93022],[1.11158,0.03681,0.93641],[1.21046,0.04637,0.98191],[1.24942,0.0623,0.94832],[1.18807,0.08297,0.80611],[1.0197,0.11743,0.65619],[0.8096,0.17345,0.36627],[0.78898,0.18746,0.53319],[0.78636,0.1993,0.50301],[0.79156,0.2106,0.50869],[0.79952,0.22239,0.54029],[0.80913,0.23493,0.56487],[0.8204,0.24788,0.59068],[0.83208,0.26068,0.61485],[0.84285,0.27276,0.62189],[0.85238,0.28439,0.6185],[0.86103,0.29681,0.60805],[0.86953,0.31047,0.59997],[0.87828,0.32485,0.60126],[0.88687,0.33947,0.60629],[0.89474,0.35411,0.61064],[0.9016,0.36878,0.612],[0.90744,0.38365,0.61157],[0.91229,0.39898,0.60938]],[[-0.78796,0.28174,0.50793],[-0.75701,0.2719,0.53164],[-0.7254,0.262,0.55054],[-0.69334,0.25205,0.56411],[-0.66106,0.24206,0.57094],[-0.62871,0.23205,0.57126],[-0.5963,0.22206,0.5668],[-0.56411,0.212,0.56322],[-0.53242,0.20179,0.56805],[-0.50155,0.19134,0.58795],[-0.472,0.18062,0.62411],[-0.4444,0.16954,0.66156],[-0.41922,0.158,0.68898],[-0.39715,0.14609,0.69451],[-0.37878,0.13403,0.67703],[-0.36477,0.12215,0.64322],[-0.35638,0.11096,0.61309],[-0.35872,0.1011,0.61544],[-0.38057,0.09237,0.60418],[-0.39435,0.08234,0.52504],[-0.39268,0.07146,0.31828],[-0.36439,0.06112,0.17321],[-0.18932,0.03726,0.81255],[-0.08136,0.02823,0.94969],[0.00969,0.02497,0.9378],[0.16546,0.02333,0.95517],[0.33438,0.02582,0.98734],[0.48037,0.02834,0.99223],[0.61598,0.03032,0.99276],[0.74592,0.03161,0.99078],[0.87787,0.0323,0.9871],[1.02678,0.02899,0.98973],[1.1203,0.02388,0.96736],[1.11168,0.03257,0.96903],[1.23059,0.04346,0.96038],[1.28231,0.05814,0.94097],[1.25704,0.07447,0.86719],[1.14382,0.09524,0.7069],[0.98587,0.14487,0.24909],[0.82785,0.18152,0.22638],[0.82112,0.19598,0.18311],[0.82104,0.20913,0.20649],[0.82506,0.22201,0.23968],[0.82901,0.23448,0.26473],[0.83404,0.24626,0.28363],[0.8414,0.25816,0.29821],[0.85057,0.27095,0.31476],[0.86085,0.28469,0.32982],[0.87128,0.29912,0.33776],[0.88134,0.31395,0.34297],[0.89075,0.32894,0.34801],[0.89909,0.34378,0.35141],[0.90625,0.35844,0.35409],[0.9122,0.37308,0.35544],[0.91702,0.38796,0.35662],[0.92103,0.40318,0.3576]],[[-0.78568,0.28194,0.37349],[-0.75475,0.27184,0.39],[-0.72313,0.26168,0.3998],[-0.69098,0.25149,0.4023],[-0.65849,0.24126,0.3966],[-0.62585,0.23099,0.38241],[-0.59325,0.22065,0.3618],[-0.56093,0.2102,0.33991],[-0.52916,0.19957,0.32389],[-0.49827,0.18868,0.32079],[-0.46879,0.17746,0.33251],[-0.44147,0.16591,0.35411],[-0.41659,0.15406,0.38406],[-0.39492,0.14191,0.39583],[-0.37714,0.12969,0.36825],[-0.36407,0.11774,0.31072],[-0.35718,0.10647,0.25925],[-0.36268,0.09647,0.29103],[-0.39101,0.08797,0.4392],[-0.40399,0.07811,0.35299],[-0.37682,0.06528,0.17577],[-0.31917,0.05201,0.06085],[-0.15155,0.02856,0.84164],[0.02348,0.02236,0.90733],[0.17905,0.01941,0.9019],[0.34936,0.01743,0.9619],[0.50771,0.01713,0.9808],[0.64771,0.0167,0.98652],[0.76879,0.01649,0.99084],[0.88076,0.01681,0.99403],[0.98516,0.01735,0.99477],[1.07378,0.01755,0.99313],[1.11122,0.01989,0.98564],[1.11913,0.02861,0.98652],[1.23107,0.03769,0.9649],[1.29804,0.05089,0.88254],[1.28458,0.06647,0.55707],[1.19333,0.08381,0.5072],[1.04449,0.12383,0.26005],[0.93236,0.17007,0.08302],[0.9703,0.18811,0.06859],[0.99703,0.20235,0.103],[1.0202,0.21621,0.14253],[1.0434,0.22949,0.1628],[1.06765,0.24218,0.16254],[1.0934,0.25464,0.16204],[1.11975,0.26705,0.16897],[1.14475,0.27953,0.18071],[1.16436,0.29233,0.19416],[1.16377,0.30559,0.21732],[1.12211,0.32029,0.24735],[1.04886,0.33769,0.26005],[0.97279,0.35552,0.23512],[0.93255,0.3712,0.20144],[0.93081,0.38823,0.19801],[0.9337,0.40475,0.19897]],[[-0.78133,0.28165,0.28297],[-0.75024,0.2714,0.30264],[-0.71851,0.2611,0.31591],[-0.68633,0.25074,0.32229],[-0.65391,0.24028,0.32159],[-0.62144,0.22973,0.31326],[-0.58905,0.21907,0.29747],[-0.55701,0.20827,0.2781],[-0.52558,0.19728,0.26171],[-0.49506,0.18602,0.25599],[-0.46584,0.17444,0.26594],[-0.43871,0.16254,0.28624],[-0.41426,0.15028,0.3104],[-0.39307,0.13775,0.31551],[-0.37564,0.12518,0.29047],[-0.36271,0.11291,0.24717],[-0.35699,0.10148,0.22394],[-0.3705,0.09173,0.29796],[-0.40962,0.08407,0.44884],[-0.39135,0.07111,0.31816],[-0.26791,0.04709,0.11297],[-0.1037,0.02145,0.70259],[0.04471,0.01635,0.88715],[0.19096,0.01359,0.90714],[0.32346,0.01033,0.85208],[0.47236,0.00948,0.97316],[0.58148,0.00935,0.98844],[0.68706,0.00962,0.99041],[0.79087,0.01021,0.99162],[0.89229,0.01101,0.99213],[0.98593,0.01187,0.9913],[1.06835,0.01293,0.99029],[1.10249,0.01859,0.98651],[1.14427,0.02359,0.98734],[1.20403,0.02931,0.96991],[1.30101,0.03792,0.84586],[1.33433,0.05162,0.42908],[1.27103,0.0697,0.06202],[1.15298,0.09257,0.01504],[0.97038,0.14709,0.0089],[0.98158,0.17572,0.01201],[0.99775,0.19511,0.02226],[1.01821,0.21059,0.03161],[1.04159,0.22509,0.04138],[1.0667,0.23917,0.0541],[1.09286,0.25277,0.06471],[1.11949,0.26591,0.07112],[1.14624,0.27871,0.07488],[1.17292,0.29132,0.07994],[1.19924,0.30392,0.08951],[1.22398,0.31679,0.10337],[1.24057,0.33027,0.11841],[1.21569,0.34402,0.14092],[1.14669,0.35968,0.15364],[1.0607,0.37802,0.14115],[0.98521,0.39701,0.10895]],[[-0.77947,0.28112,0.22009],[-0.74814,0.2708,0.23522],[-0.71618,0.2604,0.24548],[-0.68374,0.24992,0.24988],[-0.65104,0.23936,0.24799],[-0.61831,0.2287,0.23974],[-0.5858,0.21791,0.22686],[-0.5538,0.20695,0.21359],[-0.52262,0.19576,0.20581],[-0.49258,0.18428,0.20925],[-0.46412,0.17245,0.22477],[-0.438,0.16024,0.24058],[-0.41461,0.14766,0.24911],[-0.39429,0.13474,0.24515],[-0.37715,0.12171,0.23121],[-0.36405,0.10905,0.22],[-0.36224,0.09771,0.25737],[-0.39546,0.08946,0.29644],[-0.34834,0.0723,0.28219],[-0.23804,0.04017,0.22605],[-0.11847,0.0159,0.79381],[0.01828,0.01219,0.88634],[0.1394,0.0101,0.92339],[0.25093,0.00881,0.92667],[0.35974,0.00787,0.92887],[0.48679,0.00621,0.9733],[0.58615,0.00652,0.99133],[0.68648,0.00704,0.99028],[0.78748,0.00769,0.98603],[0.88602,0.00842,0.98183],[0.9807,0.0093,0.98191],[1.06507,0.01091,0.9809],[1.11967,0.01593,0.98047],[1.18369,0.01922,0.98416],[1.23008,0.02309,0.97828],[1.27504,0.02803,0.94443],[1.32775,0.03465,0.83174],[1.35557,0.04425,0.64849],[1.32339,0.05923,0.40721],[1.23358,0.08214,0.21786],[1.10447,0.12286,0.08821],[1.02185,0.17315,0.01658],[1.02021,0.20462,0.01754],[1.04075,0.22376,0.02858],[1.06606,0.23842,0.04023],[1.09295,0.25224,0.0507],[1.12002,0.26593,0.05755],[1.14713,0.27918,0.06134],[1.17405,0.29187,0.06124],[1.20067,0.30409,0.05841],[1.22695,0.31614,0.05662],[1.2522,0.32858,0.05816],[1.2713,0.34218,0.06158],[1.24121,0.35617,0.07298],[1.15732,0.37229,0.08113],[1.06787,0.39462,0.06734]],[[-0.7797,0.27985,0.17825],[-0.74789,0.26962,0.19202],[-0.71547,0.25926,0.20071],[-0.68265,0.24879,0.20332],[-0.64967,0.2382,0.19947],[-0.61679,0.22746,0.18968],[-0.58431,0.21656,0.17658],[-0.55258,0.20545,0.16494],[-0.52193,0.19408,0.1596],[-0.49267,0.18238,0.16319],[-0.46509,0.17036,0.17463],[-0.43974,0.158,0.18525],[-0.41679,0.1452,0.18586],[-0.39575,0.13198,0.17337],[-0.37749,0.11886,0.16577],[-0.37151,0.10787,0.19537],[-0.36885,0.09674,0.1701],[-0.32755,0.07347,0.16118],[-0.29796,0.01698,0.73239],[-0.17802,0.01208,0.80242],[-0.06584,0.00982,0.89807],[0.042,0.00842,0.94867],[0.14957,0.00752,0.95363],[0.25576,0.00691,0.93782],[0.36084,0.00647,0.93656],[0.45606,0.00523,0.94508],[0.58633,0.00516,0.98259],[0.686,0.00569,0.98618],[0.78703,0.00626,0.97451],[0.88718,0.00694,0.96242],[0.98219,0.00805,0.96161],[1.05795,0.01108,0.95484],[1.1394,0.01352,0.97003],[1.2201,0.01568,0.97705],[1.28979,0.01819,0.97145],[1.33939,0.02124,0.95629],[1.37452,0.0253,0.92589],[1.39974,0.03096,0.86668],[1.41336,0.03868,0.76823],[1.41039,0.04943,0.65566],[1.38426,0.06529,0.55891],[1.33085,0.08883,0.48024],[1.24567,0.12243,0.35785],[1.1478,0.16997,0.13146],[1.06066,0.23065,0.02187],[1.09023,0.24866,0.03708],[1.1188,0.26473,0.05774],[1.14561,0.2793,0.06584],[1.1726,0.29277,0.0694],[1.19957,0.30554,0.06884],[1.22638,0.31764,0.06408],[1.25282,0.32928,0.05656],[1.27823,0.34108,0.04847],[1.2991,0.35402,0.04098],[1.26667,0.36746,0.04036],[1.14136,0.38807,0.03889]]]]
+const clamp=(x,l,h)=>Math.max(l,Math.min(x,h))
+function polar(alpha,re){
+ let k=1
+ while(k<reGrid.length-1&&re>reGrid[k])k++
+ const t=clamp(Math.log(re/reGrid[k-1])/Math.log(reGrid[k]/reGrid[k-1]),0,1)
+ const u=clamp(alpha+25,0,55),i=Math.min(54,Math.floor(u)),f=u-i
+ function coeff(j){
+ const a=polarTable[k-1],b=polarTable[k]
+ return (1-t)*((1-f)*a[i][j]+f*a[i+1][j])+t*((1-f)*b[i][j]+f*b[i+1][j])
+ }
+ const s=clamp(Math.abs(alpha+25-u)/15,0,1)
+ return {cl:(1-s)*coeff(0)+s*.9*sin(2*alpha*deg),cd:(1-s)*coeff(1)+s*(.02+1.8*sin(alpha*deg)**2),
+ outside:s>0||re<reGrid[0]||re>reGrid.at(-1),confidence:coeff(2)}
+}
+function element(r,c,beta,v,omega,dr){
+ const sigma=3*c/(2*PI*r),loss=x=>2/PI*Math.acos(Math.exp(-x))
+ let a=.22,b=0,limited=false
+ for(let iter=1;iter<=100;iter++){
+ const axial=v*(1-a),tangent=omega*r*(1+b),W=hypot(axial,tangent)
+ const phi=atan2(axial,tangent),s=sin(phi),co=cos(phi)
+ const re=1.225*W*c/1.8e-5,alpha=(phi-beta)/deg
+ const {cl,cd,outside,confidence}=polar(alpha,re)
+ const F=Math.max(.001,loss(1.5*(R/1000-r)/(r*s))*loss(1.5*(r-hub/1000)/(hub/1000*s)))
+ const cn=cl*co+cd*s,ct=cl*s-cd*co
+ const k=sigma*cn/(4*F*s*s),kp=sigma*ct/(4*F*s*co)
+ // Buhl high-induction relation in k form, rationalized for g3 near zero.
+ const g1=2*F*k-10/9+F,g2=2*F*k-4*F/3+F*F,g3=2*F*k-25/9+2*F
+ const rawA=k<=2/3?(k<=-.5?-1:k/(1+k)):
+ Math.abs(g3)<1e-6?1-.5/sqrt(g2):(g1-sqrt(g2))/g3
+ const rawB=kp>=1?2:kp/(1-kp)
+ const A=clamp(rawA,-.2,.95),B=clamp(rawB,-.5,1)
+ limited=A!==rawA||B!==rawB
+ const error=Math.max(Math.abs(A-a),Math.abs(B-b))
+ if(error<1e-5||iter===100){
+ const force=.5*1.225*W*W*3*c*dr
+ return {q:force*ct*r,thrust:force*cn,a,b,alpha,re,cl,cd,F,iter,limited,outside,confidence,ok:error<1e-5}
+ }
+ a+=.3*(A-a);b+=.3*(B-b)
+ }
+}
+let analysis=null
+function solveRotor(flow,V,L,N,n=32,sectors=6){
+ const rad=R/1000,dr=(R-hub)/1000/n
+ // Reflection symmetry allows sampling only the first quadrant.
+ const samples=Array.from({length:n},(_,i)=>{
+ const f=(i+.5)/n,r=hub/1000+dr*(i+.5),u=f*(rows.length-1),j=Math.floor(u)
+ const read=key=>rows[j][key]*(1-u+j)+rows[j+1][key]*(u-j)
+ const speeds=Array.from({length:sectors},(_,s)=>flow(r,(s+.5)*PI/(2*sectors)))
+ return {r,c:read('c')/1000,beta:read('beta'),speeds}
+ })
+ let power=0
+ for(let i=0;i<100;i++)for(let j=0;j<48;j++){
+ const r=rad*sqrt((i+.5)/100)
+ power+=.5*1.225*PI*rad**2*flow(r,(j+.5)*PI/96)**3/4800
+ }
+ function run(tsr,detail=false){
+ const omega=V*tsr/rad
+ let torque=0,thrust=0,bad=0,limited=0,outside=0,low=0,total=0
+ const local=[]
+ for(const {r,c,beta,speeds} of samples){
+ for(const v of speeds){
+ const e=element(r,c,beta,v,omega,dr)
+ torque+=e.q/sectors;thrust+=e.thrust/sectors
+ bad+=+!e.ok;limited+=+e.limited;outside+=+e.outside;low+=+(e.confidence<.8);total++
+ if(detail)local.push([r*1000,v,e.re,e.alpha,e.cl,e.cd,e.a,e.b,e.F,e.q/sectors,e.iter,+e.ok,+e.outside,+e.limited,e.confidence])
+ }
+ }
+ const shaft=torque*omega
+ return {tsr,x:tsr/L,torque,thrust,shaft,cp:shaft/power,bad,limited,outside,low,total,local}
+ }
+ const curve=Array.from({length:47},(_,i)=>run(.5+i*.25))
+ return {curve,run,power,flow,V,N,L}
+}
+function crossing(curve,slope){
+ // Highest stable crossing of piecewise-linear torque and reflected load.
+ for(let i=curve.length-1;i>0;i--){
+ const p=curve[i-1],q=curve[i],f=p.torque-slope*p.x,g=q.torque-slope*q.x
+ if(f>=0&&g<=0&&f>g){
+ if(p.bad||q.bad)return 0
+ return p.x+(q.x-p.x)*f/(f-g)
+ }
+ }
+ return 0
+}
+function showEngineering(a,winner){
+ const {curve,power,flow,V,L}=a,op=winner?a.run(winner.x*L,true):null
+ a.op=op
+ const peak=curve.filter(t=>!t.bad).sort((p,q)=>q.cp-p.cp)[0]
+ const fmt=x=>Number(x.toPrecision(4)),pct=(x)=>Math.round(100*x/op.total)+'%'
+ const hi=Math.max(.1,...curve.filter(t=>!t.bad).map(t=>t.cp)),lo=0
+ const X=t=>35+440*(t-.5)/11.5,Y=c=>12+125*(hi-c)/(hi-lo)
+ const dots=curve.filter(t=>t.cp>=0&&t.cp<=hi).map(t=>`<circle cx="${X(t.tsr)}" cy="${Y(t.cp)}" r="2.8" fill="${t.bad?'#bf4b19':'#176b68'}"><title>λ ${t.tsr} · Cp ${fmt(t.cp)} · ${t.bad} failed</title></circle>`).join('')
+ $('engineering').innerHTML=`<h2>Engineering · blade element momentum</h2>
+ <p>32 rings × 6 angles per quadrant · NeuralFoil NACA 4408 · Prandtl tip and root losses</p>
+ <canvas id="heat" width="300" height="300" style="height:auto;max-width:200px;margin:auto"></canvas>
+ <small>Disk wind · dark rim minimum <span id="slow"></span> → mint center ${fmt(V)} m/s · colors scaled per design</small>
+ <svg viewBox="0 0 500 165" width="100%" style="font:12px system-ui"><text x="1" y="12">Cₚ</text>${[0,.4,.8].map(f=>`<text x="1" y="${Y(hi*f)+4}">${(hi*f).toFixed(2)}</text><path d="M35 ${Y(hi*f)}H475" stroke="#dce9e7"/>`).join('')}<path d="M35 12V137 M35 ${Y(0)}H475" stroke="#9cbab6"/>${dots}
+ ${[2,4,6,8,10,12].map(t=>`<text x="${X(t)}" y="154">${t}</text>`).join('')}<text x="35" y="154">λ</text>
+ ${op?`<circle cx="${X(op.tsr)}" cy="${Y(op.cp)}" r="6" fill="#ffab46" stroke="#123f42"/>`:''}</svg>
+ <small>Power coefficient vs tip speed ratio · gold = loaded point · rust = unconverged · negative power omitted</small>
+ <p>${peak?'Peak converged sample Cₚ '+fmt(peak.cp)+' at λ '+peak.tsr:'No converged sample'} · ${curve.filter(t=>t.bad).length} of 47 samples excluded.</p>
+ ${op?`<p>Loaded BEM check · Cₚ ${fmt(op.cp)} · ${fmt(op.torque*1000)} mN·m torque · ${fmt(op.thrust)} N thrust</p>
+ <small>At this speed, ${op.bad} of ${op.total} cells failed, ${pct(op.limited)} reached induction bounds, ${pct(op.outside)} used polar extensions and ${pct(op.low)} scored below 0.8 NeuralFoil confidence. Shaft mismatch from curve interpolation ${fmt(100*Math.abs(op.shaft-winner.shaft)/winner.shaft)}%.</small>`:'No supported operating point. Check convergence, generator limits and load.'}
+ <p><small>Low-Re predictions are uncertain even with high model confidence. No startup, wake mixing or wall feedback. Design station data below is separate from the loaded solution.</small></p>
+ <button id="curveExport">Power curve CSV</button> ${op?'<button id="cellExport">Loaded sections CSV</button>':''} <button id="polarExport">Polars CSV</button>`
+ const ctx=$('heat').getContext('2d')
+ let min=V
+ for(let i=0;i<=90;i++)min=Math.min(min,flow(R/1000,i*deg))
+ $('slow').textContent=fmt(min)
+ for(let i=0;i<300;i+=2)for(let j=0;j<300;j+=2){
+ const x=(i-149)/150,y=(j-149)/150,r=hypot(x,y)
+ if(r>1)continue
+ const v=flow(r*R/1000,atan2(y,x))
+ const f=V===min?1:clamp((v-min)/(V-min),0,1)
+ ctx.fillStyle=`rgb(${18+105*f},${62+161*f},${64+131*f})`;ctx.fillRect(i,j,2,2)
+ }
+ ctx.beginPath();ctx.arc(150,150,150*hub/R,0,2*PI);ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke()
+ $('curveExport').onclick=()=>save('curve.csv',['tsr,rpm,torque_Nm,thrust_N,shaft_W,Cp,failed,bounded,extended',...curve.map(t=>[t.tsr,t.x*a.N,t.torque,t.thrust,t.shaft,t.cp,t.bad,t.limited,t.outside].join(','))].join('\n'))
+ if(op)$('cellExport').onclick=()=>save('loaded.csv',['angle_deg,r_mm,V_m_s,Re,alpha_deg,Cl,Cd,a,a_prime,F,dQ_Nm,iterations,converged,extended,bounded,confidence',...op.local.map((row,i)=>[(i%6+.5)*15,...row].join(','))].join('\n'))
+ $('polarExport').onclick=()=>save('4408.csv',['Re,alpha_deg,Cl,Cd,confidence',...polarTable.flatMap((row,i)=>row.map((v,j)=>[reGrid[i],j-25,...v].join(',')))].join('\n'))
+}
+
+function match(P,N,solver=null){
  const kv=num('kv'),rt=num('res')+num('load'),eff=num('eta'),max=num('limit'),amps=num('amps')
  const best=[null,null,null,null]
  function test(g,teeth){
  const j=teeth.length,e=eff**j,D=(N*g/kv)**2/rt/e
  // Balance aerodynamic and reflected electrical torque at positive speed.
- const x=2*P/(P+D),rpm=N*g*x,I=rpm/kv/rt
- if(rpm<=max&&I<=amps&&rpm>(best[j]?.rpm||0))
- best[j]={rpm,g,x,I,teeth,shaft:P*x*(2-x),watts:I**2*num('load')}
+ const x=solver?crossing(solver.curve,D/(N*PI/30)):2*P/(P+D),rpm=N*g*x,I=rpm/kv/rt
+ if(x>0&&rpm<=max&&I<=amps&&rpm>(best[j]?.rpm||0))
+ best[j]={rpm,g,x,I,teeth,shaft:D*x*x,watts:I**2*num('load')}
  }
  test(1,[])
  for(let a=21;a<=80;a++){
@@ -98,6 +222,12 @@ function match(P,N){
  test(a*b/400,[a,b])
  for(let c=b;c<=80;c++)test(a*b*c/8000,[a,b,c])
  }}
+ if(solver)for(let j=0;j<best.length;j++){
+ const v=best[j]
+ if(!v)continue
+ const check=solver.run(v.x*solver.L)
+ if(check.bad||Math.abs(check.shaft-v.shaft)>.05*v.shaft)best[j]=null
+ }
  return best
 }
 let extent,rows=[],yaw=24,blades,hub,R,valid=false
@@ -114,6 +244,11 @@ function smoothCap(...lengths){
  return lengths.reduce((sum,v)=>sum+v**-12,0)**(-1/12)
 }
 function calculate(){
+ const engineering=$('model').value==='bem'
+ $('cp').disabled=engineering
+ $('cp').parentElement.hidden=engineering
+ $('engineering').hidden=!engineering
+ analysis=null
  const closed=$('setup').value==='closed',unit=$('units').value,auto=$('shape').value==='Auto'
  $('volume').hidden=$('flow').disabled=unit==='unknown'
  $('manual').hidden=$('root').disabled=$('tip').disabled=auto
@@ -143,7 +278,7 @@ function calculate(){
  valid=false
  $('csv').disabled=$('step').disabled=$('stl').disabled=true
  $('notice').textContent=msg
- for(const id of ['refinement','electric','stats','foot','details','grid','where','drive'])$(id).textContent=''
+ for(const id of ['engineering','refinement','electric','stats','foot','details','grid','where','drive'])$(id).textContent=''
  for(const id of ['cut','view'])$(id).width=$(id).width
  }
  if(!valid)return pause(closed&&effective>w*height*1.000001?'Flow exceeds core speed × area. Verify units, core speed and flow at the same plane.':'Check input ranges. No usable span within the hub, edge and blockage limits.')
@@ -193,7 +328,7 @@ function calculate(){
  if(extent>bound+1e-7||R<=h+1||rows.some(s=>s.ring.some(([x,y,z])=>Math.abs(x)>=z*Math.tan(PI/B))))
  return pause('Blade exceeds its envelope or sector. Reduce chord, enlarge the box or change the hub.')
  $('csv').disabled=$('step').disabled=$('stl').disabled=false
- const area=PI*(R/1000)**2,power=.5*1.225*area*V**3,N=30000*L*V/(PI*R)
+ const area=PI*(R/1000)**2,N=30000*L*V/(PI*R)
  const fmt=v=>Number(v.toPrecision(4))
  const warnings=[(unit==='unknown'?'Estimated':'Entered')+' flow '+fmt(Q)+' m³/s · '+Math.round(Q/.0004719474432)+' CFM.',
  'Using '+fmt(V)+' m/s. '+(closed?'Core speed used. Disk blockage '+(100*area/A).toFixed(1)+'%. Check wall bias.':'Centered flow. Equivalent area '+fmt(Q/V)+' m².'),
@@ -206,25 +341,31 @@ function calculate(){
  if(!manual)warnings.push('Edge estimate only. Map velocity and turbulence before building.')
  if(!closed&&unit!=='unknown'&&Q/V>A)warnings.push('Jet area exceeds box area. Confirm that the box describes mounting space only.')
  $('notice').textContent=warnings.join(' ')
- const best=match(num('cp')*power,N),winner=best.filter(Boolean).sort((a,b)=>b.rpm-a.rpm)[0]
+ const exponent=Math.max(0,sqrt(A*V/Q)-1)
+ const flow=closed?(r,angle)=>V*((1-2*Math.abs(r*cos(angle))*1000/w)*(1-2*Math.abs(r*sin(angle))*1000/height))**exponent:
+ r=>V*Math.exp(-PI*r*r*V/Q)
+ analysis=engineering?solveRotor(flow,V,L,N):null
+ const power=analysis?analysis.power:.5*1.225*area*V**3
+ const best=match(engineering?0:num('cp')*power,N,analysis),winner=best.filter(Boolean).sort((a,b)=>b.rpm-a.rpm)[0]
+ if(engineering)showEngineering(analysis,winner)
  $('electric').innerHTML=winner?`<div class="row"><h2>Predicted electrical power · steady state</h2><span style="font-size:30px;font-weight:700">${fmt(winner.watts)} W</span></div>
  DC load · ${fmt(winner.I*num('load'))} V × ${fmt(winner.I)} A · ${fmt(winner.rpm)} generator RPM
  <details><summary>How power is calculated</summary>
- <p>Assumed peak Cₚ ${num('cp')} at ${fmt(N)} rotor RPM. The gear model balances shaft power against electrical demand including losses at the loaded speed.</p>
+ <p>${engineering?'Torque comes from the BEM speed sweep.':'Assumed peak Cₚ '+num('cp')+' at '+fmt(N)+' rotor RPM.'} The gear model balances shaft power against electrical demand including losses at the loaded speed.</p>
  <p>${fmt(power)} W wind → ${fmt(winner.shaft)} W shaft → ${fmt(winner.shaft*num('eta')**winner.teeth.length)} W generated → ${fmt(winner.watts)} W at the load.</p>
  Generated voltage ≈ ${fmt(winner.rpm)} RPM ÷ ${num('kv')} RPM/V = ${fmt(winner.rpm/num('kv'))} V<br>
  Current ≈ ${fmt(winner.rpm/num('kv'))} V ÷ (${num('res')} Ω winding + ${num('load')} Ω load) = ${fmt(winner.I)} A<br>
  Electrical output ≈ ${fmt(winner.I)}² × ${num('load')} = ${fmt(winner.watts)} W
- </details><small>Constant wind and load after spin-up. Startup and gusts are excluded. Change Generator &amp; load to match your rig. Blade shape alone does not update Cₚ.</small>`:
- 'Predicted electrical power unavailable. No gear combination meets the generator limits.'
+ </details><small>Constant wind and load after spin-up. Startup and gusts are excluded. Change Generator &amp; load to match your rig. ${engineering?'Engineering BEM · simulated airfoil data.':'Basic mode uses a fixed peak Cₚ.'}</small>`:
+ 'Predicted electrical power unavailable. No supported gear and torque intersection within limits.'
  const cards=list=>list.map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')
  $('stats').innerHTML=cards([['Blade span',+(R-h).toFixed(2)+' mm'],['Airfoil candidate','NACA 4408'],['Design RPM',Math.round(N)],['Wind power',fmt(power)+' W']])
  $('drive').innerHTML='<h2>Fastest loaded generator · model estimate</h2>'+(winner?
  '<div class="metrics">'+cards([['Generator RPM',fmt(winner.rpm)],['Speed increase',fmt(winner.g)+'×'],['Stages',winner.teeth.length],['Load power',fmt(winner.watts)+' W']])+'</div><p>Rotor '+fmt(N*winner.x)+' RPM · shaft '+fmt(winner.shaft)+' W · current '+fmt(winner.I)+' A · loaded tip speed ratio '+fmt(L*winner.x)+'.</p>':
- '<p>No tested combination meets the example electrical limits.</p>')+
+ '<p>No supported operating point within the model and electrical limits.</p>')+
  '<div style="overflow:auto"><table><tr><th>Stages</th><th>Driver → driven teeth</th><th>RPM</th><th>Load W</th></tr>'+
- best.map((v,i)=>'<tr class="'+(v&&v===winner?'active':'')+'"><td>'+i+'</td>'+(v?'<td>'+(v.teeth.map(t=>t+' → 20').join(' / ')||'Direct')+'</td><td>'+fmt(v.rpm)+'</td><td>'+fmt(v.watts)+'</td>':'<td colspan="3">Outside limits</td>')+'</tr>').join('')+
- '</table></div><p><small>Screening estimate only. A larger driving gear speeds up the generator and increases reflected load. Assumed peak Cₚ '+num('cp')+' at design speed with a parabolic curve. Shape edits do not predict a new curve. Replace example generator data before selecting gears. Check startup, gear strength, overspeed on load loss and rotor limits independently.</small></p>'
+ best.map((v,i)=>'<tr class="'+(v&&v===winner?'active':'')+'"><td>'+i+'</td>'+(v?'<td>'+(v.teeth.map(t=>t+' → 20').join(' / ')||'Direct')+'</td><td>'+fmt(v.rpm)+'</td><td>'+fmt(v.watts)+'</td>':'<td colspan="3">No accepted result</td>')+'</tr>').join('')+
+ '</table></div><p><small>Screening estimate only. A larger driving gear speeds up the generator and increases reflected load. '+(engineering?'Loaded speed comes from the highest stable crossing of the BEM torque curve.':'Basic mode uses a parabolic curve independent of blade shape.')+' Replace example generator data before selecting gears. Check startup, gear strength, overspeed on load loss and rotor limits independently.</small></p>'
  render()
 }
 function surface(id){
@@ -272,6 +413,11 @@ function render(){
  ctx.rotate(s.phi);const l=Math.min(k*.53,65/Math.max(.2,sin(s.phi)))
  polygon(ctx,[[-l,0],[l,0]],null,'#b34714');polygon(ctx,[[l,0],[l-10,-4],[l-10,4]],'#b34714')
  $('details').innerHTML=`<small>Dashed chord · <span style="color:#b34714">Orange relative wind</span> · Downstream is down<br>Pitch ${(s.beta/deg).toFixed(1)}° + attack ${((s.phi-s.beta)/deg).toFixed(1)}° = inflow ${(s.phi/deg).toFixed(1)}° (rounded). Nominal thickness ${(.08*s.c).toFixed(2)} mm.</small>`
+ if(analysis?.op){
+ const cells=analysis.op.local.slice(Math.min(31,Math.floor(n/(rows.length-1)*32))*6).slice(0,6)
+ const mean=i=>cells.reduce((sum,row)=>sum+row[i]/6,0)
+ $('details').innerHTML+=`<p><small>Nearest loaded ring · ${mean(0).toFixed(1)} mm · angle averages<br>Re ${Math.round(mean(2))} · attack ${mean(3).toFixed(2)}° · Cl ${mean(4).toFixed(3)} · Cd ${mean(5).toFixed(4)}</small></p>`
+ }
  $('grid').innerHTML='<tr>'+['Radius mm','Chord mm','Pitch °','Inflow °','Flow m/s','Re'].map(v=>'<th>'+v+'</th>').join('')+'</tr>'+rows.map((row,i)=>`<tr class="${i===n?'active':''}"><td>${values(row).join('</td><td>')}</td></tr>`).join('')
 }
 function save(name,data){
