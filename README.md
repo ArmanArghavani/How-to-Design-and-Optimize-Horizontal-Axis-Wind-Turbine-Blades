@@ -8,7 +8,7 @@ Check the scoring sheet. If the judges measure electrical power, the slower roto
 
 **[Get Blade Lab](blade-lab.html)** · Open the file on GitHub, click **Download raw file**, then open the saved HTML in a browser. It works offline. You can complete the first design with this calculator, a CAD program and a slicer. QBlade is optional.
 
-> **Try this first.** Leave the example settings in place. Move the section slider from root to tip. Watch the blade flatten. Then open **Rotor & airfoil** and change the design speed ratio from 4 to 5. The target speed rises and the blade gets flatter again. By the end of this guide you'll know why, and how to decide which version to print.
+> **Try this first.** Uncheck **Optimize load power** to isolate each change. Move the section slider from root to tip. Watch the blade flatten. Then open **Rotor & airfoil** and change the design speed ratio from 4 to 5. The target speed rises and the blade gets flatter again. By the end of this guide you'll know why, and how to decide which version to print.
 
 [Plan](#1-start-with-the-test-rig) · [Shape](#2-read-a-blade-from-root-to-tip) · [Calculate](#3-build-your-first-design) · [Print](#4-turn-the-shape-into-a-part) · [Test](#5-find-the-better-blade) · [Simulate](#6-go-further-with-qblade)
 
@@ -16,9 +16,9 @@ Check the scoring sheet. If the judges measure electrical power, the slower roto
 
 Measure the box **width and height across the wind**. Use the empty test plane where the rotor will sit. Enter the steady core speed, then choose closed tunnel or open air. If you know volume flow Q, enter CFM (cubic feet per minute) or m³/s. Otherwise leave **Estimate** selected. A fan rating at zero back pressure is usually a poor substitute for measured tunnel flow.
 
-**With the defaults**, a 3 m × 3 m closed tunnel at 5 m/s allows the full 550 mm sweep. The blade is 248.43 mm long including the mount, with 228.43 mm of active airfoil and a design speed of 698 RPM. The disk occupies about 2.6% of the tunnel area, below the adjustable 10% cap.
+**Before optimization**, a 3 m × 3 m closed tunnel at 5 m/s allows the full 550 mm sweep. The blade is 248.43 mm long including the mount, with 228.43 mm of active airfoil and a design speed of 698 RPM. The disk occupies about 2.6% of the tunnel area, below the adjustable 10% cap.
 
-| Engineering example per stage count | Loaded generator RPM | Estimated load power |
+| Starting blade per stage count | Loaded generator RPM | Estimated load power |
 |---|---:|---:|
 | Direct | 1,335 | 0.495 W |
 | One stage, 80 teeth driving 20 | 3,805 | 4.021 W |
@@ -29,9 +29,24 @@ The **Predicted electrical power** panel shows estimated steady-state watts deli
 
 A speed increaser trades torque for speed. More gearing also makes the electrical load harder for the rotor to turn. **Replace the example motor and load** before buying gears. The winning ratio depends on both. These are model calculations, not test results.
 
+### Automatic power search
+
+Engineering mode starts with **Optimize load power** checked. Enter your wind, box dimensions and generator data, then wait for the comparison. Every input change cancels the old search. While it runs, the preview shows the starting design and downloads are paused. Once it finishes, the preview, curve, station table and downloads all use the selected design. Uncheck the option to see the starting blade again. Manual chord and Basic mode disable the search.
+
+For the 3 m square tunnel at 5 m/s, the starting NACA 4408 produces an estimated **4.429 W**. The search selects **NACA 2408 at 4.838 W** with a design tip speed ratio of 5, target attack of 6° and two speed-increasing stages (28 driving 20 teeth, then 72 driving 20). This is a modeled 9.2% improvement. The selected airfoil begins at 45 mm and spans about 229.34 mm. Its 870 design RPM differs from its predicted 828 loaded RPM. The 550 mm swept diameter stays fixed. Different tip chords change the nominal tip station slightly.
+
+**How the search works**
+
+1. Screen four NACA profiles (2408, 4408, 4412, 6409), each at the starting speed ratio and attack plus five preset pairs. For each profile use its own geometry and polar table.
+2. Refine the leading design twice with successively smaller steps. Vary speed ratio, design attack, two chord multipliers and added tip twist. The chord multipliers vary linearly from root to tip before the smooth caps. Twist adjustment increases linearly from zero at the root. The user pitch offset, boss, rotor envelope and generator limits stay fixed.
+3. Rank these trials using BEM with 12 rings and two angles per quadrant, 41 geometry stations and a coarser gear search. Retest the top four alternatives and the highest-ranked alternative for each profile, removing duplicates. Use the full adaptive geometry, 32 rings, six angles per quadrant and full gear search for these checks and the baseline.
+4. Reject alternatives that fail geometry checks, miss the sampling tolerance or fall below the minimum nominal airfoil thickness (default 1 mm). At the loaded point reject failed convergence, bounded induction, polar extensions and power coefficients above 16/27. Keep the starting design unless a qualifying alternative delivers more electrical power. The starting design remains a reference even if it triggers warnings.
+
+This is a finite search. A coarse ranking can miss a better design. Nominal section thickness is the thickest part of each profile, so a sharp tail still needs work. Confirm performance, strength and starting torque with the actual competition rig.
+
 ### Engineering mode (default)
 
-**Try a pitch experiment.** Under Rotor & airfoil, move pitch offset from 0° to +3°. The section shapes rotate, changing lift and drag. Look for the gold point on the power curve. The generator may now reach its best speed with different gears. Return to 0° before comparing with the default example.
+**Try a pitch experiment.** Turn off optimization. Under Rotor & airfoil, move pitch offset from 0° to +3°. The section shapes rotate, changing lift and drag. Look for the gold point on the power curve. The generator may now reach its best speed with different gears. Return to 0° before comparing with the default example.
 
 The calculator works offline. It uses the chosen taper, twist and pitch to predict steady torque. The CAD station table shows the **design** angles. Download **Loaded sections CSV** to see how the moving rotor actually meets the modeled wind. **Power curve CSV** includes rejected samples for diagnosis. **Polars CSV** contains the embedded lift and drag predictions.
 
@@ -45,7 +60,7 @@ The calculator works offline. It uses the chosen taper, twist and pitch to predi
 
 Integrate ½ρU³ over the nominal disk with 100 equal-area rings and 48 angles per quadrant. Neither model solves wall feedback from the loaded rotor, turbulence or unsteady flow. A measured edge distance affects sizing, not a full velocity map.
 
-**Airfoil.** [polar.py](polar.py) generates the NACA 4408 table offline using [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) 0.4.10, xlarge, Ncrit 9 and the closed-tail geometry. These 672 predictions are not measured data. Interpolate linearly in attack (−25° through +30°, 1° steps) and log Reynolds number (12 levels, 5,000 to 800,000). Beyond that range hold Re at the nearest endpoint and blend over 15° outside the angle table toward approximate flat-plate coefficients Cl = 0.9 sin(2α), Cd = 0.02 + 1.8 sin²(α). Extension flags and model confidence are diagnostics. Even high confidence does not establish physical accuracy, especially at low Re. The sizing Cl field controls automatic chord only.
+**Airfoil.** [polar.py](polar.py) generates the four polar tables offline using [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) 0.4.10, xlarge, Ncrit 9 and the closed-tail geometry. These 2,688 predictions are not measured data. Interpolate linearly in attack (−25° through +30°, 1° steps) and log Reynolds number (12 levels, 5,000 to 800,000). Beyond that range hold Re at the nearest endpoint and blend over 15° outside the angle table toward approximate flat-plate coefficients Cl = 0.9 sin(2α), Cd = 0.02 + 1.8 sin²(α). Extension flags and model confidence are diagnostics. Even high confidence does not establish physical accuracy, especially at low Re. The sizing Cl field controls automatic chord only.
 
 **Blade element momentum.** For each core-speed tip speed ratio λ from 0.5 to 12 in steps of 0.25, use 32 radial midpoints and six angles in a quadrant with reflection symmetry. At each cell iterate axial induction a and wake rotation a′ using local wind U and chord c.
 
@@ -177,7 +192,7 @@ If a direct-drive generator works well near 600 RPM under load, try λ ≈ 3.46 
 
 Blade Lab starts at 41 stations and doubles the interval count, using at least 81 stations. It compares the chord and all 120 section outline points at each new midpoint with linear interpolation between its neighbors. Refinement stops when the largest change is at most 0.005 mm, or at 641 stations with a warning if the target is missed. This is a sampling check, not a manufacturing tolerance or a bound on every point of the STEP surface.
 
-For the automatic default, the largest midpoint chord changes at 321 stations are below 0.005 mm. The STEP loft uses a natural cubic spline along the span so slope and curvature stay continuous through station boundaries.
+For the original 4408 with optimization off, the largest midpoint chord changes at 321 stations are below 0.005 mm. The STEP loft uses a natural cubic spline along the span so slope and curvature stay continuous through station boundaries.
 
 Blade Lab samples the span at equal intervals. It scales a **NACA 4408** section at each one. The first 4 means the centerline bows by 4% of chord, the second 4 puts that maximum at 40% back from the nose, and 08 gives about 8% maximum thickness. At the 20 mm tip that's only **1.6 mm** at the thickest point.
 
