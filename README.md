@@ -18,16 +18,52 @@ Measure the box **width and height across the wind**. Use the empty test plane w
 
 **With the defaults**, a 914.4 mm square closed tunnel at 5 m/s gives a 326.28 mm maximum sweep, 137.21 mm exposed blade length and 1,177 design RPM. Why smaller than the 550 mm allowed diameter? The default disk area cap is 10% of the test section. That is a configurable screening choice, not a universal threshold. The calculator treats the rotor size as a hard upper limit. If the diameter is mandatory and the footprint is smaller, discuss the conflict with the organizer before building.
 
-| Best example per stage count | Loaded generator RPM | Estimated load power |
+| Engineering example per stage count | Loaded generator RPM | Estimated load power |
 |---|---:|---:|
-| Direct | 1,823 | 0.923 W |
-| One stage, 36 teeth driving 20 | 2,090 | 1.213 W |
-| Two stages | 2,004 | 1.116 W |
-| Three stages | 1,923 | 1.027 W |
+| Direct | 1,728 | 0.829 W |
+| One stage, 43 teeth driving 20 | 2,069 | 1.189 W |
+| Two stages | 1,985 | 1.095 W |
+| Three stages | 1,904 | 1.007 W |
 
-The **Predicted electrical power** panel shows estimated steady-state watts delivered to the external resistor after the rotor settles. Startup and gusts are excluded. For instantaneous power measure voltage and current together and multiply them. At a constant 1.213 W for 60 seconds, the load receives about 72.8 joules. Expand **How power is calculated** to see the voltages, current and losses for your settings.
+The **Predicted electrical power** panel shows estimated steady-state watts delivered to the external resistor after the rotor settles. Startup and gusts are excluded. For instantaneous power measure voltage and current together and multiply them. At a constant 1.189 W for 60 seconds, the load receives about 71.3 joules. Expand **How power is calculated** to see the voltages, current and losses for your settings.
 
 A speed increaser trades torque for speed. More gearing also makes the electrical load harder for the rotor to turn. **Replace the example motor and load** before buying gears. The winning ratio depends on both. These are model calculations, not test results.
+
+### Engineering mode (default)
+
+**Try a pitch experiment.** Under Rotor & airfoil, move pitch offset from 0° to +3°. The section shapes rotate, changing lift and drag. Look for the gold point on the power curve. The generator may now reach its best speed with different gears. Return to 0° before comparing with the default example.
+
+The calculator works offline. It uses the chosen taper, twist and pitch to predict steady torque. The CAD station table shows the **design** angles. Download **Loaded sections CSV** to see how the moving rotor actually meets the modeled wind. **Power curve CSV** includes rejected samples for diagnosis. **Polars CSV** contains the embedded lift and drag predictions.
+
+<details>
+<summary>How the native solver works and where to be cautious</summary>
+
+**Wind.** Footprint calculations below screen for clearance. For the performance calculation we need a continuous velocity field. Only the center speed V and volume flow Q are known or assumed, so many profiles are possible. These two idealizations integrate to Q.
+
+- Closed section of width W and height H, with coordinates measured from the center. Use U = V [(1 − 2|x|/W)(1 − 2|y|/H)]ᵖ with p = √(VWH/Q) − 1. Integration gives VWH/(1+p)². A uniform profile is the p = 0 limit.
+- Open round jet. Use U = V exp(−πVr²/Q), integrated over an infinite plane. Unknown Q defaults to VWH as an equivalent flow estimate. This assumes a developed jet. A near-fan wake, swirl, ambient uniform wind or an off-center outlet can violate this assumption.
+
+Integrate ½ρU³ over the nominal disk with 100 equal-area rings and 48 angles per quadrant. Neither model solves wall feedback from the loaded rotor, turbulence or unsteady flow. A measured edge distance affects sizing, not a full velocity map.
+
+**Airfoil.** [polar.py](polar.py) generates the NACA 4408 table offline using [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) 0.4.10, xlarge, Ncrit 9 and the closed-tail geometry. These 672 predictions are not measured data. Interpolate linearly in attack (−25° through +30°, 1° steps) and log Reynolds number (12 levels, 5,000 to 800,000). Beyond that range hold Re at the nearest endpoint and blend over 15° outside the angle table toward approximate flat-plate coefficients Cl = 0.9 sin(2α), Cd = 0.02 + 1.8 sin²(α). Extension flags and model confidence are diagnostics. Even high confidence does not establish physical accuracy, especially at low Re. The sizing Cl field controls automatic chord only.
+
+**Blade element momentum.** For each core-speed tip speed ratio λ from 0.5 to 12 in steps of 0.25, use 32 radial midpoints and six angles in a quadrant with reflection symmetry. At each cell iterate axial induction a and wake rotation a′ using local wind U and chord c.
+
+    Wrel = hypot(U(1−a), ωr(1+a′))
+    φ = atan2(U(1−a), ωr(1+a′))
+    α = φ − section pitch
+    Cn = Cl cos φ + Cd sin φ
+    Ct = Cl sin φ − Cd cos φ
+    σ = 3c/(2πr)
+    k = σ Cn/(4F sin²φ)           a = k/(1+k)
+    k′ = σ Ct/(4F sin φ cos φ)    a′ = k′/(1−k′)
+    ring torque = ½ρ Wrel² × 3c Ct r Δr
+
+F combines Prandtl hub and tip losses. Above k = 2/3 use the [Buhl high-induction relation](https://doi.org/10.2172/15016819). Apply 30% relaxation, bounding a to [−0.2, 0.95] and a′ to [−0.5, 1]. Stop when both bounded update residuals are below 0.00001 or after 100 iterations. A bounded solution can be physically unreliable. Average torque across angles, sum rings, then multiply by angular speed. Cₚ uses the integrated disk wind power.
+
+**Load matching.** For each gear train below, find the highest-speed stable intersection between the linearly interpolated rotor torque and the reflected generator torque (electrical demand including winding and gear losses divided by rotor angular speed). Skip intersections bracketed by failed samples. Re-solve the best candidate per stage count at its loaded RPM. Reject that stage result on nonconvergence or over 5% shaft-power discrepancy. The search does not retry runners-up within a rejected stage. Negative-power samples are available in the CSV. The best reported ratio is conditional on these assumptions and the discrete speed and gear search. A stable crossing does not guarantee startup.
+
+</details>
 
 ### Find the usable flow region
 
@@ -68,7 +104,7 @@ The exponent 12 is a design choice. This keeps the chord below all three limits 
 
 **Gearing.** Assume a permanent-magnet DC generator with open-circuit speed constant Kv = 500 RPM/V, winding resistance 2 Ω, resistive load 10 Ω, 92% mechanical efficiency per stage and example screening limits of 5,000 generator RPM and 1 A. Measure Kv from unloaded RPM divided by open-circuit volts. Use manufacturer data for limits. Batteries, rectifiers, controllers and generator friction require different models.
 
-Let N be design rotor RPM, G generator RPM divided by rotor RPM, η total transmission efficiency, and x actual rotor RPM divided by N. Assume peak shaft power P = 0.25 × disk wind power at N. For 0 ≤ x ≤ 2 use a trial power curve P x(2−x). This curve is an assumption independent of the loft. Replace it with measured shaft data for trustworthy optimization.
+**Basic mode only.** Let N be design rotor RPM, G generator RPM divided by rotor RPM, η total transmission efficiency, and x actual rotor RPM divided by N. Assume peak shaft power P = 0.25 × disk wind power at N. For 0 ≤ x ≤ 2 use a trial power curve P x(2−x). This curve is an assumption independent of the loft. Replace it with measured shaft data for trustworthy optimization.
 
     Generated EMF = G N x / Kv
     Current I = EMF / (winding resistance + load resistance)
@@ -80,7 +116,7 @@ Let N be design rotor RPM, G generator RPM divided by rotor RPM, η total transm
 
 For fixed efficiency, RPM is proportional to G/(P + kG²), with k = D/G². Its derivative changes sign at D = P. That explains why adding gears eventually slows the loaded generator. At fixed resistance and Kv, the fastest feasible generator also produces the most load power in this model.
 
-Compare direct drive and every unordered combination of one to three stages with 21–80 tooth drivers turning 20-tooth pinions. Multiply stage ratios and efficiencies. Reject excess generator speed or current, then maximize loaded RPM. Gear order is equivalent only under the assumed constant losses. Check actual center distances, tooth loads, shaft strength, startup, open-circuit runaway and permissible rotor speed separately. Never rely on electrical load alone to prevent overspeed.
+**Both modes.** Compare direct drive and every unordered combination of one to three stages with 21–80 tooth drivers turning 20-tooth pinions. Multiply stage ratios and efficiencies. Reject excess generator speed or current, then maximize loaded RPM. Gear order is equivalent only under the assumed constant losses. Check actual center distances, tooth loads, shaft strength, startup, open-circuit runaway and permissible rotor speed separately. Never rely on electrical load alone to prevent overspeed.
 
 Run [validate.py](validate.py) with Python 3, Playwright and Chromium to reproduce the numerical checks. Install `cadquery-ocp` to also import and validate both automatic and manual STEP solids.
 
