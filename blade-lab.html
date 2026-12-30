@@ -18,11 +18,12 @@ canvas{width:100%;display:block}#view{background:radial-gradient(#214d53,#0d2c36
 b{display:block;font-size:22px}#notice{padding:12px;background:#fff2da;color:#794013;border-radius:8px;font-size:14px;margin-top:12px}
 input[type=range]{flex:1;accent-color:#158574;min-width:50px}table{width:100%;text-align:right;font:14px monospace;border-collapse:collapse;white-space:nowrap}td,th{padding:10px;border-bottom:1px solid #dbe3dd}tr.active{background:#d1f5e9}hr{border:0;border-top:1px solid #ddd;margin:18px 0}
 @media(max-width:800px){main{grid-template-columns:1fr}#stats,.metrics{grid-template-columns:1fr 1fr}article,aside,section{padding:13px}#view{height:300px}}
-select{padding:8px;background:#eff4f0;border:1px solid #ccdcd3;border-radius:7px;color:inherit}summary{cursor:pointer;font-weight:600;margin:14px 0}b{font-size:18px} .metrics{gap:10px} #drive p{margin:12px 0} </style>
+select{padding:8px;background:#eff4f0;border:1px solid #ccdcd3;border-radius:7px;color:inherit}summary{cursor:pointer;font-weight:600;margin:14px 0}b{font-size:18px} .metrics{gap:10px} #drive p{margin:12px 0} .comparison{background:#eff6f2;padding:12px;border-radius:12px;margin:12px 0}.warning{background:#fff0d3;padding:10px;color:#793b09}.comparison p{margin:10px 0}.comparison button{margin:8px 0}#gearView{background:radial-gradient(ellipse at top,#25535a,#0b2632);height:clamp(250px,34vw,395px);cursor:grab;border-radius:14px;touch-action:none}#gearbox:empty{display:none}#gearbox table{min-width:490px}#gearbox label{gap:8px}#gearbox input{max-width:135px}</style>
 <header><div><strong>WIND TUNNEL / ROTOR DESIGN</strong><h1>Blade Lab</h1></div><nav><button id="reset">Reset example</button><button id="csv">Station CSV</button><button id="stl">STL ↓</button><button id="step" class="primary">Blade STEP ↓</button></nav></header>
 <p>Enter the available space and air supply. Engineering mode uses simulated lift and drag. The model sizes a three-blade rotor within the fixed diameter limit and compares loaded generator speeds.</p>
 <section id="electric" aria-live="polite" style="background:#123f42;color:white"></section><section id="search" aria-live="polite" style="margin-top:10px;background:#e2f4ea"></section><main><aside><form id="controls"><h2>01 &nbsp; Test conditions</h2>
-<label>Model<select id="model"><option value="bem">Engineering BEM</option><option value="basic">Basic</option></select></label><label>Optimize load power<input type="checkbox" id="optimize" checked></label>
+<label>Model<select id="model"><option value="bem">Engineering BEM</option><option value="basic">Basic</option></select></label><label>Optimize blades<input type="checkbox" id="optimize" checked></label>
+<label>Blade goal<select id="goal"><option value="peak">Peak efficiency</option><option value="load">Load power</option></select></label>
 <small>Automatic in Engineering with Auto chord. Uncheck to evaluate only your settings.</small>
 <div id="basic"></div>
 <label>Flow setup<select id="setup"><option value="closed">Closed tunnel</option><option value="open">Open jet / air</option></select></label>
@@ -52,7 +53,8 @@ select{padding:8px;background:#eff4f0;border:1px solid #ccdcd3;border-radius:7px
 <label>Root <input id="probe" type="range" min="0" max="40" value="27" aria-label="Station along blade"> Tip</label>
 <canvas id="cut" aria-label="Airfoil with chord line and relative flow direction"></canvas>
 <div id="details"></div></article></main>
-<section><h2>04 &nbsp; CAD stations</h2>
+<section id="gearbox" style="margin-bottom:18px"></section>
+<section><h2>05 &nbsp; CAD stations</h2>
 <p>Distances from shaft center. Positive pitch places the rounded nose upstream. <span id="refinement"></span></p>
 <div style="overflow:auto;max-height:420px"><table id="grid"></table></div>
 <p><small>STEP exports a spline solid and STL exports a triangle mesh. Both represent one aerodynamic loft in mm with a sharp trailing edge. Verify the mount, check clearances and adapt thin features in CAD. Have a supervisor review the design and use a guarded test rig. Target RPM is neither a speed limit nor a prediction.</small></p></section>
@@ -109,7 +111,7 @@ function polar(alpha,re){
 function element(r,c,beta,v,omega,dr){
  const sigma=3*c/(2*PI*r),loss=x=>2/PI*Math.acos(Math.exp(-x))
  let a=.22,b=0,limited=false
- for(let iter=1;iter<=100;iter++){
+ for(let iter=1;iter<=300;iter++){
  const axial=v*(1-a),tangent=omega*r*(1+b),W=hypot(axial,tangent)
  const phi=atan2(axial,tangent),s=sin(phi),co=cos(phi)
  const re=1.225*W*c/1.8e-5,alpha=(phi-beta)/deg
@@ -125,11 +127,11 @@ function element(r,c,beta,v,omega,dr){
  const A=clamp(rawA,-.2,.95),B=clamp(rawB,-.5,1)
  limited=A!==rawA||B!==rawB
  const error=Math.max(Math.abs(A-a),Math.abs(B-b))
- if(error<1e-5||iter===100){
+ if(error<1e-5||iter===300){
  const force=.5*1.225*W*W*3*c*dr
  return {q:force*ct*r,thrust:force*cn,a,b,alpha,re,cl,cd,F,iter,limited,outside,confidence,ok:error<1e-5}
  }
- a+=.3*(A-a);b+=.3*(B-b)
+ const relax=iter<100 ? .3 : .1; a+=relax*(A-a);b+=relax*(B-b)
  }
 }
 let analysis=null
@@ -176,12 +178,82 @@ function crossing(curve,slope){
  }
  return 0
 }
+// Stage one ranks only physically supported positive-power BEM points.
+const byPeak=()=>$('model').value==='bem'&&$('goal').value==='peak'
+function rotorPeak(a,refine){
+ const eligible=t=>!t.bad&&!t.limited&&!t.outside&&t.cp>0&&t.cp<=16/27
+ let peak=a.curve.filter(eligible).sort((p,q)=>q.cp-p.cp)[0]
+ if(peak&&refine){
+ for(const step of [.05,.01]){
+ const mid=peak.tsr
+ for(const k of [-2,-1,1,2]){
+ const lambda=mid+k*step
+ if(lambda<.5||lambda>12)continue
+ const p=a.run(lambda)
+ if(eligible(p)&&p.cp>peak.cp)peak=p
+ }
+ }
+ }
+ a.peak=peak
+ return peak
+}
+// Solve the inverse generator problem at peak rotor RPM. No changes to
+// the entered load unless the user explicitly applies this alternative.
+function peakLoad(a){
+ const p=a.peak
+ if(!p)return null
+ const n=a.N*p.x,kv=num('kv'),rw=num('res'),eff=num('eta')
+ const segment=a.curve.concat(p).sort((s,t)=>s.x-t.x)
+ const stable=crossing(segment,p.torque/p.x)
+ if(Math.abs(stable-p.x)>1e-6)return null
+ let best=null
+ function test(g,teeth){
+ const rpm=n*g,E=rpm/kv,I=p.shaft*eff**teeth.length/E
+ const load=E/I-rw,watts=I*I*load
+ if(rpm<=num('limit')&&I<=num('amps')&&load>=.01&&load<=1e4&&watts>(best?.watts||0))
+ best={g,teeth,rpm,load,watts,I}
+ }
+ enumerateGears(test,1)
+ return best
+}
+function enumerateGears(test,stride){
+ test(1,[])
+ for(let a=21;a<=80;a++){
+ test(a/20,[a])
+ for(let b=a;b<=80;b+=stride){
+ test(a*b/400,[a,b])
+ for(let c=b;c<=80;c+=stride)test(a*b*c/8000,[a,b,c])
+ }}
+}
+const gearLabel=teeth=>teeth.map(t=>t+' → 20').join(' / ')||'Direct'
+function comparison(a,winner){
+ const peak=a.peak,op=a.op
+ if(!peak)return '<p>No supported aerodynamic peak in this sweep. Inspect the convergence and polar flags.</p>'
+ const suggestion=peakLoad(a)
+ a.suggestion=suggestion
+ const limit=num('limit')/num('kv'),current=Math.min(num('amps'),limit/(num('load')+num('res')))
+ const cap=current**2*num('load'),generated=current**2*(num('load')+num('res'))
+ const overloaded=peak.shaft*num('eta')**3>generated
+ const absolute=peak.shaft*num('eta')**3>limit*Math.min(num('amps'),limit/(num('res')+.01))
+ const fmt=x=>+x.toPrecision(4)
+ const gap=op?Math.max(0,peak.shaft-op.shaft):null
+ return `<div class="comparison"><h2>Rotor peak and generator load</h2>
+ <div style="overflow:auto"><table><tr><th>Rotor</th><th>TSR</th><th>Cₚ</th><th>RPM</th><th>Shaft W</th></tr>
+ ${[['Peak',peak],['Loaded',op]].map(([label,p])=>p?`<tr><th>${label}</th><td>${fmt(p.tsr)}</td><td>${fmt(p.cp)}</td><td>${Math.round(a.N*p.x)}</td><td>${fmt(p.shaft)}</td></tr>`:'').join('')}</table></div>
+ <p>${op?'Shaft power gap '+(gap<.001?'&lt;0.001':fmt(gap))+' W. ':''}Electrical ceiling at ${fmt(num('load'))} Ω is ${fmt(cap)} W.</p>
+ ${overloaded?`<p class="warning"><b>Generator limited</b>Even after three stages, peak shaft power exceeds the generator input allowed by this load. ${absolute?'Changing resistance alone cannot absorb the peak. Review generator ratings or reduce rotor size or wind speed.':'Review the load and generator ratings.'}</p>`:''}
+ ${suggestion?`<p><b>Optional match at peak</b> ${gearLabel(suggestion.teeth)} · ${fmt(suggestion.g)}× · ${fmt(suggestion.load)} Ω · ${Math.round(suggestion.rpm)} RPM · ${fmt(suggestion.watts)} W electrical.</p>
+ <small>For this blade only. The selected gearbox below uses your entered load. Check resistor rating and competition rules. Recalculation may select a different train.</small>
+ <button type="button" id="applyLoad">Use ${fmt(suggestion.load)} Ω</button>`:!absolute?'<p>No supported peak match with the tested gears and adjustable resistance.</p>':''}
+ </div>`
+}
+
 function showEngineering(a,winner){
  const {curve,power,flow,V,L}=a,op=winner?a.run(winner.x*L,true):null
  a.op=op
- const peak=curve.filter(t=>!t.bad).sort((p,q)=>q.cp-p.cp)[0]
+ const peak=a.peak
  const fmt=x=>Number(x.toPrecision(4)),pct=(x)=>Math.round(100*x/op.total)+'%'
- const hi=Math.max(.1,...curve.filter(t=>!t.bad).map(t=>t.cp)),lo=0
+ const hi=1.13*Math.max(.1,peak?.cp||0,op?.cp||0,...curve.filter(t=>!t.bad).map(t=>t.cp)),lo=0
  const X=t=>35+440*(t-.5)/11.5,Y=c=>12+125*(hi-c)/(hi-lo)
  const dots=curve.filter(t=>t.cp>=0&&t.cp<=hi).map(t=>`<circle cx="${X(t.tsr)}" cy="${Y(t.cp)}" r="2.8" fill="${t.bad?'#bf4b19':'#176b68'}"><title>λ ${t.tsr} · Cp ${fmt(t.cp)} · ${t.bad} failed</title></circle>`).join('')
  $('engineering').innerHTML=`<h2>Engineering · blade element momentum</h2>
@@ -190,13 +262,16 @@ function showEngineering(a,winner){
  <small>Disk wind · dark rim minimum <span id="slow"></span> → mint center ${fmt(V)} m/s · colors scaled per design</small>
  <svg viewBox="0 0 500 165" width="100%" style="font:12px system-ui"><text x="1" y="12">Cₚ</text>${[0,.4,.8].map(f=>`<text x="1" y="${Y(hi*f)+4}">${(hi*f).toFixed(2)}</text><path d="M35 ${Y(hi*f)}H475" stroke="#dce9e7"/>`).join('')}<path d="M35 12V137 M35 ${Y(0)}H475" stroke="#9cbab6"/>${dots}
  ${[2,4,6,8,10,12].map(t=>`<text x="${X(t)}" y="154">${t}</text>`).join('')}<text x="35" y="154">λ</text>
+ ${peak?`<circle cx="${X(peak.tsr)}" cy="${Y(peak.cp)}" r="9" fill="none" stroke="#1657b0" stroke-width="2.5"/>`:''}
  ${op?`<circle cx="${X(op.tsr)}" cy="${Y(op.cp)}" r="6" fill="#ffab46" stroke="#123f42"/>`:''}</svg>
- <small>Power coefficient vs tip speed ratio · gold = loaded point · rust = unconverged · negative power omitted</small>
- <p>${peak?'Peak converged sample Cₚ '+fmt(peak.cp)+' at λ '+peak.tsr:'No converged sample'} · ${curve.filter(t=>t.bad).length} of 47 samples excluded.</p>
+ <small>Power coefficient vs tip speed ratio · blue ring = aerodynamic peak · gold = loaded point · rust = unconverged · negative power omitted</small>
+ <p>${peak?'Supported peak Cₚ '+fmt(peak.cp)+' at λ '+fmt(peak.tsr):'No supported peak'} · ${curve.filter(t=>t.bad).length} of 47 samples excluded.</p>
+ ${comparison(a,winner)}
  ${op?`<p>Loaded BEM check · Cₚ ${fmt(op.cp)} · ${fmt(op.torque*1000)} mN·m torque · ${fmt(op.thrust)} N thrust</p>
  <small>At this speed, ${op.bad} of ${op.total} cells failed, ${pct(op.limited)} reached induction bounds, ${pct(op.outside)} used polar extensions and ${pct(op.low)} scored below 0.8 NeuralFoil confidence. Shaft mismatch from curve interpolation ${fmt(100*Math.abs(op.shaft-winner.shaft)/winner.shaft)}%.</small>`:'No supported operating point. Check convergence, generator limits and load.'}
  <p><small>Low-Re predictions are uncertain even with high model confidence. No startup, wake mixing or wall feedback. Design station data below is separate from the loaded solution.</small></p>
  <button id="curveExport">Power curve CSV</button> ${op?'<button id="cellExport">Loaded sections CSV</button>':''} <button id="polarExport">Polars CSV</button>`
+ if($('applyLoad'))$('applyLoad').onclick=()=>{$('load').value=a.suggestion.load;calculate()}
  const ctx=$('heat').getContext('2d')
  let min=V
  for(let i=0;i<=90;i++)min=Math.min(min,flow(R/1000,i*deg))
@@ -217,25 +292,36 @@ function showEngineering(a,winner){
 function match(P,N,solver=null,stride=1){
  const kv=num('kv'),rt=num('res')+num('load'),eff=num('eta'),max=num('limit'),amps=num('amps')
  const best=[null,null,null,null]
+ // Recompute crossings around each leading stage result. Keep the original
+ // 47 samples intact for the curve CSV and diagnostics.
+ const curve=solver?solver.curve.slice():[]
+ function include(t){
+ if(!curve.some(p=>Math.abs(p.x-t.x)<1e-10))curve.push(t)
+ }
+ if(solver?.peak)include(solver.peak)
  function test(g,teeth){
  const j=teeth.length,e=eff**j,D=(N*g/kv)**2/rt/e
- // Balance aerodynamic and reflected electrical torque at positive speed.
- const x=solver?crossing(solver.curve,D/(N*PI/30)):2*P/(P+D),rpm=N*g*x,I=rpm/kv/rt
+ const x=solver?crossing(curve,D/(N*PI/30)):2*P/(P+D),rpm=N*g*x,I=rpm/kv/rt
  if(x>0&&rpm<=max&&I<=amps&&rpm>(best[j]?.rpm||0))
  best[j]={rpm,g,x,I,teeth,shaft:D*x*x,watts:I**2*num('load')}
  }
- test(1,[])
- for(let a=21;a<=80;a++){
- test(a/20,[a])
- for(let b=a;b<=80;b+=stride){
- test(a*b/400,[a,b])
- for(let c=b;c<=80;c+=stride)test(a*b*c/8000,[a,b,c])
- }}
- if(solver)for(let j=0;j<best.length;j++){
+ for(let pass=0;pass<4;pass++){
+ curve.sort((p,q)=>p.x-q.x)
+ best.fill(null)
+ enumerateGears(test,stride)
+ if(!solver)break
+ let refine=false
+ for(let j=0;j<best.length;j++){
  const v=best[j]
  if(!v)continue
  const check=solver.run(v.x*solver.L)
- if(check.bad||Math.abs(check.shaft-v.shaft)>.05*v.shaft)best[j]=null
+ const mismatch=Math.abs(check.shaft-v.shaft)/v.shaft
+ if(stride===1&&(check.bad||mismatch>.0001)&&pass<3){
+ include(check);refine=true
+ }
+ if(check.bad||mismatch>.05)best[j]=null
+ }
+ if(!refine)break
  }
  return best
 }
@@ -306,6 +392,7 @@ function startingDesign(){
 function calculate(){
  const ticket=++epoch
  const optimize=$('optimize').checked&&$('model').value==='bem'&&$('shape').value==='Auto'
+ $('goal').disabled=!optimize
  $('thickness').disabled=!optimize
  $('optimize').disabled=$('model').value!=='bem'||$('shape').value!=='Auto'
  const panel=$('search')
@@ -336,7 +423,7 @@ async function search(ticket,base,initial){
  if(ticket!==epoch)return
  const panel=$('search'),tested=new Map(),finals=[]
  const wait=()=>new Promise(resolve=>setTimeout(resolve,0))
- const score=v=>v?.watts??-1
+ const aero=byPeak(),score=v=>aero?v?.cp??-1:v?.watts??-1
  function status(text){panel.textContent=text+' · Starting design shown until complete.'}
  async function screen(d){
  const key=JSON.stringify(d)
@@ -383,17 +470,17 @@ async function search(ticket,base,initial){
  }
  if(ticket!==epoch)return
  evaluateDesign(choice,'display')
- const watts=v=>v?v.watts.toFixed(3)+' W':'Unavailable'
- const gain=initial&&winning?' · '+(100*(winning.watts/initial.watts-1)).toFixed(1)+'% gain':''
+ const watts=v=>!v?'Unavailable':aero?v.cp.toFixed(5)+' Cₚ':v.watts.toFixed(3)+' W'
+ const gain=initial&&winning?' · '+(100*(score(winning)/score(initial)-1)).toFixed(1)+'% gain':''
  const printable=rows.every(s=>s.c*Number(code.slice(2))/100>=num('thickness'))
  const desc=({code,L,alpha,inner,outer,twist})=>'NACA '+code+' · λ '+L+' · attack '+alpha+'° · chord factors '+inner+' → '+outer+' · tip twist adjustment '+twist+'°'
- panel.innerHTML=`<strong>POWER SEARCH · ${tested.size} SHAPES SCREENED</strong>
+ panel.innerHTML=`<strong>${aero?'PEAK EFFICIENCY':'LOAD POWER'} SEARCH · ${tested.size} SHAPES SCREENED</strong>
  <h2>${!winning?'No supported operating point':choice===base?'Starting design retained':'Best tested design'} · ${watts(winning)}</h2>
- <div>Starting power ${watts(initial)}${gain}</div><p>${desc(choice)}</p>
+ <div>Starting ${watts(initial)}${gain}</div><p>${desc(choice)}</p>
  ${printable?'':'<p>Starting blade falls below the thickness target. No better qualifying design was found.</p>'}<small>Controls specify the starting design. Preview and exports show the selection. Chord factors scale ideal chord before caps. Fixed rotor envelope and mounting. Check printability, retention and startup separately.</small>
- <details><summary>Compare full-resolution results</summary><div style="overflow:auto"><table><tr><th>Profile</th><th>λ</th><th>Attack</th><th>Inner ×</th><th>Outer ×</th><th>Twist Δ</th><th>Load</th></tr>
+ <details><summary>Compare full-resolution results</summary><div style="overflow:auto"><table><tr><th>Profile</th><th>λ</th><th>Attack</th><th>Inner ×</th><th>Outer ×</th><th>Twist Δ</th><th>${aero?'Peak Cₚ':'Load'}</th></tr>
  ${[{d:base,result:initial},...finals].map(({d,result})=>'<tr class="'+(d===choice?'active':'')+'"><td>'+[d.code,d.L,d.alpha+'°',d.inner,d.outer,d.twist+'°',watts(result)].join('</td><td>')+'</td></tr>').join('')}</table></div>
- <small>Coarse ranking uses fewer blade elements and gear combinations. Finalists must converge and stay within polar and induction limits at the loaded point. A finite search cannot guarantee a global maximum.</small></details>`
+ <small>${aero?'Blade selection uses peak Cₚ independently of generator settings. Gear selection then maximizes watts at your entered resistance.':'Blade and gear selection uses electrical watts at the entered load.'} A finite search cannot guarantee a global maximum.</small></details>`
  panel.dataset.state='done'
  exportLock(false)
 }
@@ -443,6 +530,7 @@ function evaluateDesign(design,phase){
  if(!display)return
  valid=false
  $('csv').disabled=$('step').disabled=$('stl').disabled=true
+ showGearbox(null,0)
  $('notice').textContent=msg
  for(const id of ['engineering','refinement','electric','stats','foot','details','grid','where','drive'])$(id).textContent=''
  for(const id of ['cut','view'])$(id).width=$(id).width
@@ -529,6 +617,8 @@ function evaluateDesign(design,phase){
  r=>V*Math.exp(-PI*r*r*V/Q)
  analysis=engineering?solveRotor(flow,V,L,N,fast?12:32,fast?2:6):null
  const power=analysis?analysis.power:.5*1.225*area*V**3
+ const peak=engineering?rotorPeak(analysis,!fast):null
+ if(!display&&byPeak())return delta>.005?null:peak
  const best=match(engineering?0:num('cp')*power,N,analysis,fast?6:1),winner=best.filter(Boolean).sort((a,b)=>b.rpm-a.rpm)[0]
  if(!display){
  if(winner&&!fast){
@@ -555,9 +645,10 @@ function evaluateDesign(design,phase){
  '<p>No supported operating point within the model and electrical limits.</p>')+
  '<div style="overflow:auto"><table><tr><th>Stages</th><th>Driver → driven teeth</th><th>RPM</th><th>Load W</th></tr>'+
  best.map((v,i)=>'<tr class="'+(v&&v===winner?'active':'')+'"><td>'+i+'</td>'+(v?'<td>'+(v.teeth.map(t=>t+' → 20').join(' / ')||'Direct')+'</td><td>'+fmt(v.rpm)+'</td><td>'+fmt(v.watts)+'</td>':'<td colspan="3">No accepted result</td>')+'</tr>').join('')+
- '</table></div><p><small>Screening estimate only. A larger driving gear speeds up the generator and increases reflected load. '+(engineering?'Loaded speed comes from the highest stable crossing of the BEM torque curve.':'Basic mode uses a parabolic curve independent of blade shape.')+' Replace example generator data before selecting gears. Check startup, gear strength, overspeed on load loss and rotor limits independently.</small></p>'
+ '</table></div><p><small>Screening estimate only. A larger driver increases the speed ratio and the reflected load. '+(engineering?'Loaded speed comes from the highest stable crossing of the BEM torque curve.':'Basic mode uses a parabolic curve independent of blade shape.')+' Replace example generator data before selecting gears. Check startup, gear strength, overspeed on load loss and rotor limits independently.</small></p>'
  render()
- return winner
+ showGearbox(winner,N)
+ return byPeak()?peak:winner
 }
 function surface(id){
  const el=$(id),w=el.clientWidth,h=el.clientHeight
@@ -782,6 +873,135 @@ function bladeStep(){
 }
 $('step').onclick=()=>save('blade.step',bladeStep())
 $('stl').onclick=()=>save('blade-mm.stl',mesh())
+// Offline triangle renderer. All dimensions in units of one gear module.
+let gearbox=null,gearYaw=.49,gearPitch=.65,gearAngle=0,spread=15
+function showGearbox(winner,N){
+ const box=$('gearbox')
+ gearbox=null
+ if(!winner){
+ box.innerHTML=valid?'<h2>04 &nbsp; Gearbox</h2><p>No supported train for these settings. Check load and limits.</p>':''
+ return
+ }
+ let pos=0,speed=N*winner.x
+ const stages=winner.teeth.map((teeth,j)=>{
+ const distance=(teeth+20)/2,input=pos
+ pos+=distance
+ speed*=-teeth/20
+ return {teeth,input,output:pos,distance,speed}
+ })
+ gearbox={stages,rpm:N*winner.x,ratio:winner.g}
+ box.innerHTML=`<div class="row"><h2>04 &nbsp; Gearbox · ${+winner.g.toFixed(4)}× speed</h2>
+ <nav><button id="gearFront">Front</button><button id="gearIso">Oblique</button><button id="gearExplode">Separate stages</button></nav></div>
+ <p>${stages.length?'Teal drivers turn gold pinions. Each intermediate shaft connects one pinion to the next driver.':'Direct drive connects the rotor and generator on one shaft.'}</p>
+ <canvas id="gearView" aria-label="Rotatable three-dimensional model of the selected gear train"></canvas>
+ <div class="row"><small>Drag to orbit · Turn the input to inspect tooth motion</small><label>Input angle <input type="range" min="0" max="360" step=".1" id="turn" value="${gearAngle}"></label></div>
+ <div class="row"><b>Rotor ${Math.round(gearbox.rpm)} RPM</b><b>Generator ${Math.round(winner.rpm)} RPM</b></div>
+ ${stages.length?`<div style="overflow:auto"><table><tr><th>Stage</th><th>Teeth</th><th>Ratio</th><th>Centers*</th><th>Output RPM</th></tr>${stages.map((s,i)=>`<tr><td>${i+1}</td><td>${s.teeth} → 20</td><td>${s.teeth/20}×</td><td>${s.distance} mm</td><td>${Math.round(Math.abs(s.speed))} ${s.speed<0?'↺':'↻'}</td></tr>`).join('')}</table></div>
+ <small>* Illustrative parallel shafts, 1 mm module, 20° pressure angle, 6 mm face width. Center distance = module × sum of teeth ÷ 2. Rotation shown for clockwise input. Check tooth strength, bearings, shaft clearance and backlash before fabrication.</small>`:''}`
+ const canvas=$('gearView')
+ canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId)
+ canvas.onpointermove=e=>{
+ if(!canvas.hasPointerCapture(e.pointerId))return
+ gearYaw+=e.movementX*.009;gearPitch=clamp(gearPitch+e.movementY*.009,-1.5,1.5);drawGears()
+ }
+ $('gearFront').onclick=()=>{gearYaw=gearPitch=0;drawGears()}
+ $('gearIso').onclick=()=>{gearYaw=.49;gearPitch=.65;drawGears()}
+ $('gearExplode').onclick=()=>{spread=spread===15?38:15;$('gearExplode').textContent=spread===15?'Separate stages':'Bring stages together';gearYaw=.49;gearPitch=.65;drawGears()}
+ $('gearExplode').textContent=spread===15?'Separate stages':'Bring stages together'
+ $('gearExplode').hidden=stages.length<2
+ $('turn').oninput=e=>{gearAngle=+e.target.value;drawGears()}
+ drawGears()
+}
+function drawGears(){
+ if(!gearbox)return
+ const canvas=$('gearView'),{stages}=gearbox
+ const W=canvas.width=Math.round(canvas.clientWidth*1.5),H=canvas.height=Math.round(canvas.clientHeight*1.5)
+ if(!W||!H)return
+ const ctx=canvas.getContext('2d'),img=ctx.createImageData(W,H),zbuf=new Float32Array(W*H).fill(-Infinity)
+ const cy=cos(gearYaw),sy=sin(gearYaw),cp=cos(gearPitch),sp=sin(gearPitch)
+ const project=(x,y,z)=>[x*cy+z*sy,y*cp+(z*cy-x*sy)*sp,y*sp-(z*cy-x*sy)*cp]
+ const solids=[]
+ function cylinder(x,z1,z2,r,color){solids.push({x,z1,z2,color,path:Array.from({length:64},(_,i)=>[i*PI/32,r])})}
+ function gear(x,z,count,phase,driver){
+ const r=count/2,rb=r*cos(20*deg),root=r-1.25,top=r+1
+ const involute=t=>Math.tan(t)-t
+ const path=[],flank=[]
+ for(let k=0;k<=4;k++){
+ const radius=Math.max(root,rb)+(top-Math.max(root,rb))*k/4
+ flank.push([PI/(2*count)+involute(20*deg)-involute(Math.acos(rb/radius)),radius])
+ }
+ for(let i=0;i<count;i++){
+ const a=phase+i*2*PI/count
+ path.push([a-PI/count,root],[a-flank[0][0],root])
+ for(const [d,h] of flank)path.push([a-d,h])
+ for(let k=4;k>=0;k--)path.push([a+flank[k][0],flank[k][1]])
+ path.push([a+flank[0][0],root])
+ }
+ const color=driver?[63,185,175]:[244,161,54]
+ solids.push({x,z1:z-3,z2:z+3,path,color})
+ cylinder(x,z-4,z+4,r*.54,driver?[25,114,116]:[189,104,33])
+ cylinder(x,z-4.5,z+4.5,4,[165,190,200])
+ }
+ let theta=gearAngle*deg
+ stages.forEach((s,i)=>{
+ const z=i*spread
+ cylinder(s.input,i?z-spread-5:-20,z+5,2.6,[199,218,222])
+ gear(s.input,z,s.teeth,theta,true)
+ theta*=-s.teeth/20
+ gear(s.output,z,20,theta+PI/20,false)
+ })
+ const last=stages.at(-1),end=(stages.length-1)*spread
+ if(last)cylinder(last.output,end-5,end+20,2.6,[199,218,222])
+ else{
+ cylinder(0,-28,28,3,[199,218,222]);cylinder(0,-9,0,8,[63,185,175]);cylinder(0,0,9,8,[244,161,54])
+ }
+ let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity
+ for(const s of solids){
+ const radius=s.path.reduce((r,p)=>Math.max(r,p[1]),0)
+ for(const z of [s.z1,s.z2]){
+ const [x,y]=project(s.x,0,z),dx=radius*Math.abs(cy),dy=radius*hypot(cp,sy*sp)
+ left=Math.min(left,x-dx);right=Math.max(right,x+dx);top=Math.min(top,y-dy);bottom=Math.max(bottom,y+dy)
+ }}
+ const scale=.87*Math.min(W/(right-left),H/(bottom-top))
+ function point(...p){
+ const [x,y,z]=project(...p)
+ return [W/2+scale*(x-(left+right)/2),H/2+scale*(y-(top+bottom)/2),scale*z]
+ }
+ function triangle(a,b,c,color){
+ const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],ex=c[0]-a[0],ey=c[1]-a[1],ez=c[2]-a[2]
+ const det=dx*ey-dy*ex
+ if(Math.abs(det)<1e-8)return
+ const nx=dy*ez-dz*ey,ny=dz*ex-dx*ez
+ const light=.43+.74*Math.max(0,Math.sign(det)*(-.32*nx-.55*ny+.77*det)/hypot(nx,ny,det))
+ const l=Math.max(0,Math.ceil(Math.min(a[0],b[0],c[0]))),r=Math.min(W-1,Math.max(a[0],b[0],c[0]))
+ const t=Math.max(0,Math.ceil(Math.min(a[1],b[1],c[1]))),bot=Math.min(H-1,Math.max(a[1],b[1],c[1]))
+ // Scan only the interior span of each row, including narrow tooth faces.
+ const [p,q,s]=[a,b,c].sort((v,w)=>v[1]-w[1])
+ const across=(u,v,y)=>u[0]+(v[0]-u[0])*((y-u[1])/(v[1]-u[1]))
+ for(let y=t;y<=bot;y++){
+ const x0=across(p,s,y),x1=y<q[1]||q[1]===s[1]?across(p,q,y):across(q,s,y)
+ const end=Math.min(r,Math.max(x0,x1)+1e-6)
+ for(let x=Math.max(l,Math.ceil(Math.min(x0,x1)-1e-6));x<=end;x++){
+ const u=((x-a[0])*ey-(y-a[1])*ex)/det,v=((y-a[1])*dx-(x-a[0])*dy)/det
+ if(u< -1e-7||v< -1e-7||u+v>1.0000001)continue
+ const z=a[2]+u*dz+v*ez,k=y*W+x
+ if(z<=zbuf[k])continue
+ zbuf[k]=z
+ for(let j=0;j<3;j++)img.data[4*k+j]=color[j]*light
+ img.data[4*k+3]=255
+ }}
+ }
+ for(const {x,z1,z2,color,path} of solids){
+ const layer=z=>path.map(([t,r])=>point(x+r*cos(t),r*sin(t),z))
+ const a=layer(z1),b=layer(z2),front=point(x,0,z1),back=point(x,0,z2)
+ for(let i=0;i<a.length;i++){
+ const j=(i+1)%a.length
+ triangle(front,a[i],a[j],color);triangle(back,b[i],b[j],color)
+ triangle(a[i],a[j],b[j],color);triangle(a[i],b[j],b[i],color)
+ }}
+ ctx.putImageData(img,0,0)
+}
+
 let lastUnit='cfm'
 $('controls').oninput=e=>{
  const unit=$('units').value
@@ -793,11 +1013,11 @@ $('controls').oninput=e=>{
 }
 $('controls').onsubmit=e=>e.preventDefault()
 $('probe').oninput=render
-$('reset').onclick=()=>{$('controls').reset();lastUnit='cfm';$('probe').value=Math.round(.675*$('probe').max);yaw=24;calculate()}
+$('reset').onclick=()=>{$('controls').reset();lastUnit='cfm';gearYaw=.49;gearPitch=.65;gearAngle=0;spread=15;$('probe').value=Math.round(.675*$('probe').max);yaw=24;calculate()}
 $('front').onclick=()=>{yaw=0;render()}
 $('tilt').onclick=()=>{yaw=45;render()}
 $('view').onpointerdown=e=>$('view').setPointerCapture(e.pointerId)
 $('view').onpointermove=e=>{if($('view').hasPointerCapture(e.pointerId)){yaw=Math.max(-80,Math.min(80,yaw+e.movementX*.5));render()}}
-window.onresize=render
+window.onresize=()=>{render();drawGears()}
 calculate()
 </script></html>
