@@ -16,16 +16,16 @@ Check the scoring sheet. If the judges measure electrical power, the slower roto
 
 Measure the box **width and height across the wind**. Use the empty test plane where the rotor will sit. Enter the steady core speed, then choose closed tunnel or open air. If you know volume flow Q, enter CFM (cubic feet per minute) or m³/s. Otherwise leave **Estimate** selected. A fan rating at zero back pressure is usually a poor substitute for measured tunnel flow.
 
-**With the defaults**, a 914.4 mm square closed tunnel at 5 m/s gives a 326.28 mm maximum sweep, 137.21 mm total blade length (117.21 mm of airfoil) and 1,177 design RPM. Why smaller than the 550 mm allowed diameter? The default disk area cap is 10% of the test section. That is a configurable screening choice, not a universal threshold. The calculator treats the rotor size as a hard upper limit. If the diameter is mandatory and the footprint is smaller, discuss the conflict with the organizer before building.
+**With the defaults**, a 3 m × 3 m closed tunnel at 5 m/s allows the full 550 mm sweep. The blade is 248.43 mm long including the mount, with 228.43 mm of active airfoil and a design speed of 698 RPM. The disk occupies about 2.6% of the tunnel area, below the adjustable 10% cap.
 
 | Engineering example per stage count | Loaded generator RPM | Estimated load power |
 |---|---:|---:|
-| Direct | 1,695 | 0.799 W |
-| One stage, 42 teeth driving 20 | 2,011 | 1.124 W |
-| Two stages | 1,929 | 1.034 W |
-| Three stages | 1,850 | 0.951 W |
+| Direct | 1,335 | 0.495 W |
+| One stage, 80 teeth driving 20 | 3,805 | 4.021 W |
+| Two stages, 39 → 20 and 67 → 20 | 3,993 | 4.429 W |
+| Three stages | 3,830 | 4.075 W |
 
-The **Predicted electrical power** panel shows estimated steady-state watts delivered to the external resistor after the rotor settles. Startup and gusts are excluded. For instantaneous power measure voltage and current together and multiply them. At a constant 1.124 W for 60 seconds, the load receives about 67.4 joules. Expand **How power is calculated** to see the voltages, current and losses for your settings.
+The **Predicted electrical power** panel shows estimated steady-state watts delivered to the external resistor after the rotor settles. Startup and gusts are excluded. For instantaneous power measure voltage and current together and multiply them. At a constant 4.429 W for 60 seconds, the load receives about 265.7 joules. Expand **How power is calculated** to see the voltages, current and losses for your settings.
 
 A speed increaser trades torque for speed. More gearing also makes the electrical load harder for the rotor to turn. **Replace the example motor and load** before buying gears. The winning ratio depends on both. These are model calculations, not test results.
 
@@ -132,7 +132,7 @@ Write down the scoring formula, maximum **assembled** diameter, blade count rule
 
 | Manual example | First prototype | How to choose yours |
 |---|---:|---|
-| Tunnel width × height | 914.4 × 914.4 mm | Measure the test section at the rotor. This example uses a 3 ft square tunnel. |
+| Tunnel width × height | 3,000 × 3,000 mm | Measure the test section at the rotor. This example uses a 3 m square tunnel. |
 | Wind speed | 5 m/s | Use the organizer's reference speed. If allowed, map the empty test section at the center and around the disk. |
 | Rotor radius R | 275 mm | Shaft center to nominal tip. Leave room for corners, mounting error and flex. |
 | Airfoil start H | 25 mm | Shaft center to where the airfoil begins. The exposed span is R − H = 250 mm. |
@@ -141,9 +141,9 @@ Write down the scoring formula, maximum **assembled** diameter, blade count rule
 | Root → tip chord | 60 → 20 mm | A straight taper that is easy to change and measure. |
 | Target attack / pitch offset | 5° / 0° | Trial settings. Use the same offset on every blade. |
 
-**Check fit twice.** A centered 550 mm disk leaves 182.2 mm per side. The example's square-cut tip corners sweep about **550.8 mm** in diameter. If 550 mm is a hard limit, reduce R and measure the assembled sweep. The calculator checks the aerodynamic mesh only.
+**Check fit twice.** A centered 550 mm disk leaves 1,225 mm per side. The example's square-cut tip corners sweep about **550.8 mm** in diameter. If 550 mm is a hard limit, reduce R and measure the assembled sweep. The calculator checks the aerodynamic mesh only.
 
-**Check the tunnel separately.** The nominal disk area is πR² = 0.2376 m². Divide by the tunnel area (0.9144² m²) to get **28.4% blockage**. Walls can accelerate air around the rotor and bias the result. This is substantial. Ask the operator about permitted size and corrections. Record the ratio and compare designs in the same setup. A width rule alone cannot guarantee clean flow.
+**Check the tunnel separately.** The nominal disk area is πR² = 0.2376 m². Divide by the tunnel area (9 m²) to get **2.64% blockage**. Walls can accelerate air around the rotor and bias the result. Ask the operator about permitted size and corrections. Record the ratio and compare designs in the same setup. A width rule alone cannot guarantee clean flow.
 
 ## 2. Read a blade from root to tip
 
@@ -177,7 +177,7 @@ If a direct-drive generator works well near 600 RPM under load, try λ ≈ 3.46 
 
 Blade Lab starts at 41 stations and doubles the interval count, using at least 81 stations. It compares the chord and all 120 section outline points at each new midpoint with linear interpolation between its neighbors. Refinement stops when the largest change is at most 0.005 mm, or at 641 stations with a warning if the target is missed. This is a sampling check, not a manufacturing tolerance or a bound on every point of the STEP surface.
 
-For the automatic default, the largest midpoint chord changes at 41 and 81 stations are 0.00753 and 0.00189 mm. The STEP loft uses a natural cubic spline along the span so slope and curvature stay continuous through station boundaries.
+For the automatic default, the largest midpoint chord changes at 321 stations are below 0.005 mm. The STEP loft uses a natural cubic spline along the span so slope and curvature stay continuous through station boundaries.
 
 Blade Lab samples the span at equal intervals. It scales a **NACA 4408** section at each one. The first 4 means the centerline bows by 4% of chord, the second 4 puts that maximum at 40% back from the nose, and 08 gives about 8% maximum thickness. At the 20 mm tip that's only **1.6 mm** at the thickest point.
 
