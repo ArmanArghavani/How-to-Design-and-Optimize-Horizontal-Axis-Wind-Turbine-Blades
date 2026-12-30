@@ -27,6 +27,26 @@ with sync_playwright() as pw:
     setup(width=900,height=800)
     page.click('#reset')
     assert page.input_value('#width')==page.input_value('#height')=='3000'
+    def wait_search():
+        page.wait_for_selector('#search[data-state=done]',timeout=120000)
+        assert page.is_enabled('#step')
+        result=page.evaluate("""()=>{
+            const watts=Array.from(document.querySelectorAll('#search td:last-child'),el=>parseFloat(el.textContent)||0)
+            return [watts[0],Math.max(...watts),parseFloat(document.querySelector('#electric span').textContent)]
+        }""")
+        assert result[2]>=result[0] and result[2]==result[1]
+        return result
+    print('Starting and best load watts',wait_search())
+    assert page.evaluate("selected.code===code && analysis.L===selected.L && analysis.op.bad===0 && extent<=275.00001")
+    page.select_option('#setup','open')
+    assert page.is_disabled('#step')
+    page.select_option('#setup','closed')
+    page.evaluate("document.getElementById('wind').value=4.5; calculate()")
+    print('Changed wind watts',wait_search())
+    assert page.evaluate("analysis.V===4.5")
+    page.uncheck('#optimize')
+    assert page.evaluate("selected.code==='4408' && analysis.L===4")
+    setup(wind=5)
     # Independent axial and tangential momentum plus load checks.
     op=page.evaluate("""()=>{
       const {op,flow,V,L,N,power}=analysis
@@ -85,11 +105,14 @@ with sync_playwright() as pw:
     with TemporaryDirectory() as folder:
         for mode in ['Auto','Manual']:
             setup(shape=mode)
+            if mode=='Auto':
+                wait_search()
             with page.expect_download() as download:
                 page.click('#step')
             path=Path(folder)/(mode+'.step')
             download.value.save_as(path)
             assert 'MANIFOLD_SOLID_BREP' in path.read_text()
+            assert 'NACA '+page.evaluate('code') in path.read_text()
             try:
                 from OCP.STEPControl import STEPControl_Reader
             except ImportError:
@@ -125,6 +148,7 @@ with sync_playwright() as pw:
             assert props.Mass()>0
             print(mode,'STEP volume (mm³)',props.Mass())
     page.click('#reset')
+    setup(optimize=False)
     close(data['extent'],275)
     radius=data['R']/1000
     for r,c,W,re,phi,beta in data['rows']:
