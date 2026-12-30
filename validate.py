@@ -96,6 +96,22 @@ with sync_playwright() as pw:
             assert reader.TransferRoots()==1
             solid=reader.OneShape()
             assert solid.ShapeType()==TopAbs_SOLID and BRepCheck_Analyzer(solid).IsValid()
+            from OCP.TopExp import TopExp_Explorer
+            from OCP.TopAbs import TopAbs_FACE
+            from OCP.TopoDS import TopoDS
+            from OCP.BRepAdaptor import BRepAdaptor_Surface
+            from OCP.GeomAbs import GeomAbs_Cylinder
+            faces=TopExp_Explorer(solid,TopAbs_FACE)
+            cylinders=0
+            while faces.More():
+                surface=BRepAdaptor_Surface(TopoDS.Face_s(faces.Current()))
+                if surface.GetType()==GeomAbs_Cylinder:
+                    cylinders+=1
+                    close(surface.Cylinder().Radius(),3)
+                    close(surface.LastVParameter()-surface.FirstVParameter(),6)
+                    close(surface.Value(surface.FirstUParameter(),surface.FirstVParameter()).Z(),11)
+                faces.Next()
+            assert cylinders==2
             props=GProp_GProps()
             BRepGProp.VolumeProperties_s(solid,props,1e-6)
             assert props.Mass()>0
@@ -142,7 +158,7 @@ with sync_playwright() as pw:
     edges=Counter()
     for a,b,c in zip(pts[::3],pts[1::3],pts[2::3]):
         edges.update([(a,b),(b,c),(c,a)])
-    assert len(pts)==(240*(len(data['rows'])-1)+236)*3 and all(count==edges[b,a]==1 for (a,b),count in edges.items())
+    assert len(pts)==(240*(len(data['rows'])-1)+1198)*3 and all(count==edges[b,a]==1 for (a,b),count in edges.items())
     close(max(hypot(x,z) for x,y,z in pts),data['extent'])
     page.select_option('#units','si')
     close(float(page.input_value('#flow')),7995*.0004719474432)
