@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="232" viewBox="0 0 1100 232" font-family="DejaVu Sans,Arial,sans-serif"><rect width="1100" height="232" rx="18" fill="#102f39"/>
+<text x="36" y="49" font-size="17" fill="#9ae7d6" text-anchor="start" letter-spacing="2">WIND</text>
+<text x="36" y="104" font-size="36" fill="#fff9ee" text-anchor="start" font-weight="bold">17.61 W</text>
+<path d="M36.0 142.0 L253.0 142.0" stroke="#31525a" stroke-width="10" />
+<path d="M36.0 142.0 L253.0 142.0" stroke="#9ae7d6" stroke-width="10" />
+<text x="36" y="192" font-size="18" fill="#d7edeb" text-anchor="start" >Through the disk</text>
+<text x="303" y="49" font-size="17" fill="#9ae7d6" text-anchor="start" letter-spacing="2">ROTOR</text>
+<text x="303" y="104" font-size="36" fill="#fff9ee" text-anchor="start" font-weight="bold">6.893 W</text>
+<path d="M303.0 142.0 L520.0 142.0" stroke="#31525a" stroke-width="10" />
+<path d="M303.0 142.0 L387.9 142.0" stroke="#9ae7d6" stroke-width="10" />
+<text x="303" y="192" font-size="18" fill="#d7edeb" text-anchor="start" >At the shaft</text>
+<text x="570" y="49" font-size="17" fill="#9ae7d6" text-anchor="start" letter-spacing="2">GENERATOR</text>
+<text x="570" y="104" font-size="36" fill="#fff9ee" text-anchor="start" font-weight="bold">5.834 W</text>
+<path d="M570.0 142.0 L787.0 142.0" stroke="#31525a" stroke-width="10" />
+<path d="M570.0 142.0 L641.9 142.0" stroke="#9ae7d6" stroke-width="10" />
+<text x="570" y="192" font-size="18" fill="#d7edeb" text-anchor="start" >After two gear pairs</text>
+<text x="837" y="49" font-size="17" fill="#9ae7d6" text-anchor="start" letter-spacing="2">LOAD</text>
+<text x="837" y="104" font-size="36" fill="#ffb664" text-anchor="start" font-weight="bold">4.862 W</text>
+<path d="M837.0 142.0 L1054.0 142.0" stroke="#31525a" stroke-width="10" />
+<path d="M837.0 142.0 L896.9 142.0" stroke="#ffb664" stroke-width="10" />
+<text x="837" y="192" font-size="18" fill="#d7edeb" text-anchor="start" >Delivered to resistor</text>
+</svg>
